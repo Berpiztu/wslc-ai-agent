@@ -12,6 +12,17 @@ server. .NET 10, ASP.NET Core minimal APIs, Blazor WebAssembly with
 MudBlazor, .NET MAUI Blazor Hybrid, the official MCP C# SDK.
 [docs/architecture.md](docs/architecture.md) maps the projects.
 
+## Alex's memory
+
+The memory and working rules of Alex, the AI agent, for this project are in
+the repository `iosub/alex`, folder `projects/wslc-ai-agent`. On the owner's
+computer: `C:\IA\iosub-gabiges\alex`.
+
+- At the start of a session, read its `README.md` and what it names.
+- A new memory of this project is written there, as a file in its `memory`
+  folder and a line in `memory/INDEX.md`, and committed and pushed there when the owner says "push"; not
+  in a folder of the user or of the program.
+
 ## Build, run, test
 
 - `.\check-prereqs.ps1`: what the machine lacks. `.\install-prereqs.ps1`
