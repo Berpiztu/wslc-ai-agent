@@ -288,8 +288,10 @@ app.MapMcp("/api/v1/mcp");
 app.MapWellKnownSkillEndpoints();
 app.MapUiFallback();
 
-// Every plugin switched on, loaded before the first request.
-await app.Services.GetRequiredService<PluginService>().LoadSwitchedOnAsync();
+// The plugins the installer carries, installed switched off; then every plugin switched on, loaded before the first request.
+var plugins = app.Services.GetRequiredService<PluginService>();
+plugins.InstallBundled();
+await plugins.LoadSwitchedOnAsync();
 
 app.Run();
 

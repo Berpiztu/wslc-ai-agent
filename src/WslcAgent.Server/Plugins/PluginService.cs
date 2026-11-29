@@ -17,6 +17,48 @@ public sealed class PluginService(PluginStore store, PluginHost host, AgentLogs 
     /// <summary>The folder a plugin's native libraries are in (<c>runtimes/win-x64/native/…</c>), copied with the files beside the assembly.</summary>
     private const string RuntimesFolder = "runtimes";
 
+    /// <summary>The plugins the agent's installer carries: a folder each beside the agent, named as its assembly (<c>bundled-plugins/Berpiztu.SshTunnels/Berpiztu.SshTunnels.dll</c>).</summary>
+    public const string BundledFolder = "bundled-plugins";
+
+    /// <summary>
+    /// At the agent's start, before any plugin is loaded: each plugin the
+    /// installer carries that is not installed, installed switched off; one
+    /// installed at a lower version than the one carried, its files replaced,
+    /// switched as it was. Its own settings are its own and never touched.
+    /// One that cannot be installed is said in the log, and the agent goes on.
+    /// </summary>
+    public void InstallBundled()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, BundledFolder);
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        foreach (var folder in Directory.GetDirectories(root))
+        {
+            var source = Path.Combine(folder, Path.GetFileName(folder) + ".dll");
+            try
+            {
+                var plugin = Inspect(source);
+                var installed = store.Find(plugin.Name);
+                if (installed is not null && !IsNewer(plugin.Version, installed.Version))
+                {
+                    continue;
+                }
+
+                CopyIn(folder, FilesOf(folder), store.FolderOf(plugin.Name));
+                var enabled = installed?.Enabled ?? false;
+                store.Put(new PluginRecord(plugin.Name, Path.GetFileName(source), plugin.Version, plugin.Description, source, DateTimeOffset.Now, enabled));
+                LoggerOf(plugin.Name).LogWarning(installed is null ? "Installed {Version} with the agent, switched off" : "Updated to {Version} with the agent", plugin.Version);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                LoggerOf(Path.GetFileName(folder)).LogWarning("Not installed with the agent from {Folder}: {Error}", folder, exception.Message);
+            }
+        }
+    }
+
     /// <summary>At the agent's start: every plugin switched on, loaded.</summary>
     public async Task LoadSwitchedOnAsync()
     {
@@ -58,25 +100,7 @@ public sealed class PluginService(PluginStore store, PluginHost host, AgentLogs 
         }
 
         var target = store.FolderOf(plugin.Name);
-        try
-        {
-            if (Directory.Exists(target))
-            {
-                Directory.Delete(target, recursive: true);
-            }
-
-            foreach (var file in files)
-            {
-                var copy = Path.Combine(target, Path.GetRelativePath(folder, file.FullName));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                file.CopyTo(copy, overwrite: true);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException($"The plugin's files could not be copied to {target}: {exception.Message}", exception);
-        }
-
+        CopyIn(folder, files, target);
         var record = new PluginRecord(plugin.Name, Path.GetFileName(source), plugin.Version, plugin.Description, source, DateTimeOffset.Now, Enabled: true);
         store.Put(record);
         LoggerOf(plugin.Name).LogWarning("Installed {Version} from {Source}, switched on", plugin.Version, source);
@@ -174,6 +198,33 @@ public sealed class PluginService(PluginStore store, PluginHost host, AgentLogs 
             context.Unload();
         }
     }
+
+    /// <summary>The plugin's files copied into its folder of the agent's, in place of what was there.</summary>
+    private static void CopyIn(string folder, List<FileInfo> files, string target)
+    {
+        try
+        {
+            if (Directory.Exists(target))
+            {
+                Directory.Delete(target, recursive: true);
+            }
+
+            foreach (var file in files)
+            {
+                var copy = Path.Combine(target, Path.GetRelativePath(folder, file.FullName));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                file.CopyTo(copy, overwrite: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"The plugin's files could not be copied to {target}: {exception.Message}", exception);
+        }
+    }
+
+    /// <summary>The version carried is above the one installed; one that is not a version number is never newer.</summary>
+    private static bool IsNewer(string carried, string installed) =>
+        Version.TryParse(carried, out var mine) && (!Version.TryParse(installed, out var theirs) || mine > theirs);
 
     /// <summary>The files beside the assembly, and its <c>runtimes</c> folder whole.</summary>
     private static List<FileInfo> FilesOf(string folder)

@@ -16,8 +16,8 @@ MudBlazor, .NET MAUI Blazor Hybrid, the official MCP C# SDK.
 
 - `.\check-prereqs.ps1`: what the machine lacks. `.\install-prereqs.ps1`
   installs it.
-- `.\build.ps1`: restore, build, test, as CI does. Run it before proposing a
-  change.
+- `.\build.ps1`: restore, build, test, as CI does, and the plugins under
+  `plugin/`, which CI does not build. Run it before proposing a change.
 - `.\start-agent.ps1`: the agent in Development on http://127.0.0.1:8070.
 - Tests are quick smoke tests per area, in `tests/`.
 

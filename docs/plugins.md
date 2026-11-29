@@ -18,6 +18,13 @@ A plugin is a standard ASP.NET Core **hosting startup**: an assembly with
   beside it and its `runtimes` folder into `plugins/<assembly name>/` of the
   agent's data folder and records it in `plugins.json`, switched on. A folder
   put there by hand is not loaded.
+- **The ones of this repository come with the agent, switched off.** Its
+  installer carries every plugin under `plugin/` in `bundled-plugins/<assembly
+  name>/` beside the agent; at each start, before any plugin is loaded, the
+  agent installs one that is not installed, switched off, and replaces the
+  files of one installed at a lower version, switched as it was. Their own
+  settings are never touched: a machine's tunnels are its own. One removed in
+  Settings comes back, switched off, at the next start.
 - **Loaded and unloaded while the agent runs.** Installing, switching and
   removing take effect at once, with no new start of the agent; at its start,
   every plugin switched on is loaded. Its assemblies go in a collectible load

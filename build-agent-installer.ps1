@@ -4,7 +4,8 @@
 .DESCRIPTION
     Bumps the agent version (Directory.Build.props, patch), publishes
     WslcAgent.Server self-contained for win-x64 with the Blazor UI inside,
-    with wslc-compose.exe beside it and its tray icon under tray\,
+    with wslc-compose.exe beside it, its tray icon under tray\ and this
+    repository's plugins under bundled-plugins\ (installed switched off),
     adds LICENSE and the third-party notices, and wraps the payload with WiX.
     The MSI installs under %LOCALAPPDATA%\WSLC-AI-Agent, asks for the bind
     host and port in its wizard (WSLC_BINDHOST / WSLC_AGENTPORT properties,
@@ -90,6 +91,18 @@ Write-Verbose "dotnet publish $Tray -c Release -r win-x64 --self-contained true 
 & dotnet publish $Tray -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -nologo @Output -o (Join-Path $Stage "tray")
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the tray icon failed with exit code $LASTEXITCODE" }
 if (-not (Test-Path -LiteralPath (Join-Path $Stage "tray\wslc-ai-agent-tray.exe"))) { throw "Publish produced no tray\wslc-ai-agent-tray.exe in $Stage" }
+
+# The plugins of this repository (plugin\<name>\<assembly>.csproj), each in
+# bundled-plugins\<assembly>\: the agent installs them at its start switched
+# off, with no settings of their own (each machine's are its own).
+foreach ($plugin in Get-ChildItem -Path (Join-Path $RepoRoot "plugin") -Filter *.csproj -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj|out)\\' }) {
+    $pluginStage = Join-Path $Stage "bundled-plugins\$($plugin.BaseName)"
+    Write-Host "Publishing the plugin $($plugin.BaseName)..." -ForegroundColor Cyan
+    Write-Verbose "dotnet publish $($plugin.FullName) -c Release $Output -o $pluginStage"
+    & dotnet publish $plugin.FullName -c Release -nologo @Output -o $pluginStage
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the plugin $($plugin.BaseName) failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path -LiteralPath (Join-Path $pluginStage "$($plugin.BaseName).dll"))) { throw "Publish produced no $($plugin.BaseName).dll in $pluginStage" }
+}
 
 # The Firebase key the agent pushes notifications to phones with, into the
 # agent's data folder (data\ under the install folder): WSLC_AGENT_PUSH_KEY,

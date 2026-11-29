@@ -2,11 +2,13 @@
 .SYNOPSIS
     Build and test wslc-agent, the same steps CI runs.
 .DESCRIPTION
-    Restores, builds WslcAgent.slnx and runs the tests. Works from any
+    Restores, builds WslcAgent.slnx and the plugins under plugin\, and runs
+    the tests. Works from any
     current directory. Use -NoTest to build only and -Configuration Release
     to match CI exactly. -NoClient leaves out the MAUI client (Windows and
     Android), which needs the MAUI workloads: it builds and tests the agent,
-    its web UI, the tray and the tests, as CI's quick build does; the client
+    its web UI, the tray and the tests, as CI's quick build does, and no
+    plugin; the client
     has a CI build of its own (.github/workflows/client.yml).
 .EXAMPLE
     .\build.ps1
@@ -56,6 +58,17 @@ foreach ($target in $Targets) {
     Write-Host "Building $name ($Configuration)..." -ForegroundColor Cyan
     dotnet build $target -c $Configuration --no-restore -nologo -v q @Scope
     if ($LASTEXITCODE -ne 0) { throw "dotnet build of $name failed with exit code $LASTEXITCODE" }
+}
+
+# The plugins of this repository (plugin\<name>\<assembly>.csproj), which the
+# agent's installer carries: built in the whole build only, never in CI's
+# quick one (-NoClient).
+if (-not $NoClient) {
+    foreach ($plugin in Get-ChildItem -Path (Join-Path $RepoRoot "plugin") -Filter *.csproj -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj|out)\\' }) {
+        Write-Host "Building the plugin $($plugin.BaseName) ($Configuration)..." -ForegroundColor Cyan
+        dotnet build $plugin.FullName -c $Configuration -nologo -v q
+        if ($LASTEXITCODE -ne 0) { throw "dotnet build of the plugin $($plugin.BaseName) failed with exit code $LASTEXITCODE" }
+    }
 }
 
 if (-not $NoTest) {

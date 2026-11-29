@@ -9,6 +9,10 @@ drop and every failure, with what `ssh` said.
 
 ## Build and install
 
+The agent's installer carries it: the agent installs it at its start,
+switched off and with no tunnels; Settings → Plugins switches it on. To try a
+build of your own:
+
 ```powershell
 .\build.ps1
 ```
