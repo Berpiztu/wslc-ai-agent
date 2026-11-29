@@ -389,10 +389,9 @@
             </div>
         </MudTabPanel>
         <MudTabPanel Text="Plugins">
-            <div class="wslc-fill-scroll">
-        <div class="wslc-settings-grid">
-            <PluginsCard />
-        </div>
+            @* Two columns that take the whole tab: the list at the left, the chosen plugin's own page at the right. *@
+            <div class="wslc-fill">
+                <PluginsCard Selected="@Plugin" SelectedChanged="ChoosePlugin" />
             </div>
         </MudTabPanel>
         <MudTabPanel Text="Notifications">
@@ -696,6 +695,11 @@
 
     /// <summary><c>?tab=security|publish|mcp|update|plugins|notifications|defaults|user|layout</c>: the tab is part of the address, so Back returns to the one left.</summary>
     [SupplyParameterFromQuery] public string? Tab { get; set; }
+
+    /// <summary><c>?tab=plugins&amp;plugin=NAME</c>: the plugin whose page Settings → Plugins shows, so Back returns to the one before.</summary>
+    [SupplyParameterFromQuery] public string? Plugin { get; set; }
+
+    private void ChoosePlugin(string name) => Navigation.NavigateTo($"settings?tab=plugins&plugin={Uri.EscapeDataString(name)}");
 
     protected override void OnParametersSet() => _tab = Math.Max(0, Array.IndexOf(Tabs, Tab ?? Tabs[0]));
 

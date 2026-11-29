@@ -50,6 +50,7 @@ builder.Services.AddSingleton<IAgentInfo>(agentInfo);
 builder.Services.AddSingleton(services => new PluginStore(services.GetRequiredService<Microsoft.Extensions.Options.IOptions<WslcOptions>>().Value.DataDirectory));
 builder.Services.AddSingleton<PluginHost>();
 builder.Services.AddSingleton<PluginService>();
+builder.Services.AddHostedService<PluginShutdown>();
 builder.Services.Configure<WslcOptions>(builder.Configuration.GetSection(WslcOptions.Section));
 builder.Services.AddSingleton<AgentLogFile>();
 builder.Services.AddSingleton<AgentLogs>();

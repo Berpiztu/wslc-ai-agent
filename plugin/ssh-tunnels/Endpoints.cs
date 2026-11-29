@@ -1,0 +1,107 @@
+namespace Berpiztu.SshTunnels;
+
+/// <summary>
+/// The plugin's page and its API, plain middleware on two paths of their own,
+/// behind whatever login the host puts in front:
+/// <list type="bullet">
+/// <item><c>GET /plugins/ssh-tunnels</c>: the page (a path outside <c>/api</c>, so a
+/// browser that is not signed in is sent to the sign-in screen and back).</item>
+/// <item><c>GET /api/v1/plugins/ssh-tunnels/state</c>: every tunnel and the last events.</item>
+/// <item><c>PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: a tunnel written (body: <see cref="Tunnel"/>, its name may change it).</item>
+/// <item><c>DELETE /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: removed, its ssh ended.</item>
+/// <item><c>POST /api/v1/plugins/ssh-tunnels/tunnels/{name}/restart</c>: its ssh started again now.</item>
+/// </list>
+/// </summary>
+internal sealed class Endpoints : IStartupFilter
+{
+    public const string Page = "/plugins/ssh-tunnels";
+    public const string Api = "/api/v1/plugins/ssh-tunnels";
+
+    /// <summary>The events the page shows: the newest.</summary>
+    private const int ShownEvents = 300;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Map(Page, branch => branch.Run(PageAsync));
+        app.Map(Api, branch => branch.Run(ApiAsync));
+        next(app);
+    };
+
+    private static async Task PageAsync(HttpContext http)
+    {
+        if (!HttpMethods.IsGet(http.Request.Method))
+        {
+            http.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        await using var page = typeof(Endpoints).Assembly.GetManifestResourceStream("page.html")!;
+        http.Response.ContentType = "text/html; charset=utf-8";
+        http.Response.Headers.CacheControl = "no-store";
+        await page.CopyToAsync(http.Response.Body, http.RequestAborted);
+    }
+
+    private static async Task ApiAsync(HttpContext http)
+    {
+        var supervisor = http.RequestServices.GetRequiredService<TunnelSupervisor>();
+        var store = http.RequestServices.GetRequiredService<TunnelStore>();
+        var parts = (http.Request.Path.Value ?? "").Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+        var method = http.Request.Method;
+        switch (parts)
+        {
+            case ["state"] when HttpMethods.IsGet(method):
+                await Results.Json(new { tunnels = supervisor.Status(), events = http.RequestServices.GetRequiredService<TunnelEvents>().Newest(ShownEvents) }, Json).ExecuteAsync(http);
+                return;
+
+            case ["tunnels", var name] when HttpMethods.IsPut(method):
+                var tunnel = await JsonSerializer.DeserializeAsync<Tunnel>(http.Request.Body, Json, http.RequestAborted);
+                var invalid = tunnel is null ? "No tunnel in the body." : tunnel.Invalid();
+                if (tunnel is null || invalid is not null)
+                {
+                    await Problem(http, StatusCodes.Status400BadRequest, invalid!);
+                    return;
+                }
+
+                if (!TunnelStore.Same(name, tunnel.Name) && store.All().Any(kept => TunnelStore.Same(kept.Name, tunnel.Name)))
+                {
+                    await Problem(http, StatusCodes.Status409Conflict, $"A tunnel is called {tunnel.Name} already.");
+                    return;
+                }
+
+                store.Put(tunnel, name);
+                await supervisor.ApplyAsync();
+                await Results.Json(supervisor.Status(), Json).ExecuteAsync(http);
+                return;
+
+            case ["tunnels", var name] when HttpMethods.IsDelete(method):
+                if (!store.Remove(name))
+                {
+                    await Problem(http, StatusCodes.Status404NotFound, $"No tunnel {name}.");
+                    return;
+                }
+
+                await supervisor.ApplyAsync();
+                await Results.Json(supervisor.Status(), Json).ExecuteAsync(http);
+                return;
+
+            case ["tunnels", var name, "restart"] when HttpMethods.IsPost(method):
+                if (!await supervisor.RestartAsync(name))
+                {
+                    await Problem(http, StatusCodes.Status409Conflict, $"{name} is not running: switch it on first.");
+                    return;
+                }
+
+                await Results.Json(supervisor.Status(), Json).ExecuteAsync(http);
+                return;
+
+            default:
+                await Problem(http, StatusCodes.Status404NotFound, $"No such call: {method} {Api}/{string.Join('/', parts)}.");
+                return;
+        }
+    }
+
+    private static Task Problem(HttpContext http, int status, string detail) =>
+        Results.Problem(statusCode: status, detail: detail).ExecuteAsync(http);
+}

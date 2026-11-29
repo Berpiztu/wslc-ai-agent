@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A plugin of the WSLC AI Agent (docs/plugins.md): keeps the machine's
+       reverse SSH tunnels to the VPS up, starting each ssh again when it ends,
+       and says when and why each one fell. Installed from Settings, Plugins;
+       its own page is /plugins/ssh-tunnels. It refers to nothing of the
+       agent's. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Berpiztu.SshTunnels</RootNamespace>
+    <AssemblyName>Berpiztu.SshTunnels</AssemblyName>
+    <Version>1.0.2</Version>
+    <Description>SSH tunnels: keeps the reverse tunnels to the VPS up, starting ssh again when it ends, and shows when and why each one fell.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The page the agent's Settings, Plugins opens with its Open button. -->
+    <AssemblyMetadata Include="PluginPage" Value="/plugins/ssh-tunnels" />
+    <EmbeddedResource Include="page.html" LogicalName="page.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.Text.Json" />
+    <Using Include="System.Text.RegularExpressions" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+</Project>

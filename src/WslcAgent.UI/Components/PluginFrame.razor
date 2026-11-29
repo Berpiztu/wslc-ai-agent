@@ -1,0 +1,48 @@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject ISnackbar Snackbar
+@inject WslcAgent.UI.Links.IClientLinks Links
+
+@* A plugin's own page (docs/plugins.md), in the room Settings → Plugins
+   gives it beside the list. The plugin serves the page itself, at the path its
+   assembly names; here it fills that room in a frame of the same origin, so it
+   is behind the same sign-in and takes the agent's theme from this document.
+   A native client's interface is not the agent's origin: there the frame would
+   be signed out, so the page is opened where the device opens pages. *@
+@if (Plugin is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary pa-2">Choose a plugin in the list to see its own page here.</MudText>
+}
+else if (Plugin.Page.Length == 0)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary pa-2">
+        @(Plugin.Loaded ? $"{Plugin.Name} has no page of its own: its log is under the list." : $"{Plugin.Name} is not loaded: switch it on to see its page.")
+    </MudText>
+}
+else if (SameOrigin)
+{
+    <iframe class="wslc-plugin-frame" src="@FrameUrl" title="@Plugin.Name"></iframe>
+}
+else
+{
+    <div class="pa-2">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">This client shows the agent's own pages in the browser.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.OpenInNew" OnClick="OpenOutsideAsync">Open @Plugin.Name</MudButton>
+    </div>
+}
+
+@code {
+    /// <summary>The plugin chosen; null for none.</summary>
+    [Parameter] public PluginInfo? Plugin { get; set; }
+
+    /// <summary>The interface is served by the agent itself: the frame is of the same origin, signed in and able to read the theme.</summary>
+    private bool SameOrigin =>
+        Http.BaseAddress is { } agent && Uri.Compare(new Uri(Navigation.BaseUri), agent, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+    /// <summary>The plugin's page, told that it is shown inside the agent.</summary>
+    private string FrameUrl => Plugin!.Page + (Plugin.Page.Contains('?') ? "&" : "?") + "embedded=1";
+
+    private Task OpenOutsideAsync() =>
+        WslcAgent.UI.Links.ClientLink.OpenAsync(Links, Js, Snackbar, new Uri(Http.BaseAddress!, Plugin!.Page).ToString());
+}

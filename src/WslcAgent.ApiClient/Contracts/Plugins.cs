@@ -17,6 +17,7 @@ namespace WslcAgent.ApiClient.Contracts;
 /// <param name="Loaded">Loaded in the agent that is running now.</param>
 /// <param name="LoadedVersion">The version loaded now; empty when it is not loaded.</param>
 /// <param name="Error">Why it could not be loaded; empty when it was, or is switched off.</param>
+/// <param name="Page">Its own page, a path of the agent's (<c>/plugins/ssh-tunnels</c>), while it is loaded; empty when it has none.</param>
 public sealed record PluginInfo(
     string Name,
     string Version,
@@ -28,7 +29,8 @@ public sealed record PluginInfo(
     bool Enabled,
     bool Loaded,
     string LoadedVersion,
-    string Error);
+    string Error,
+    string Page = "");
 
 /// <summary>Body of <c>GET /api/v1/plugins</c>: every plugin installed.</summary>
 /// <param name="Plugins">By name.</param>

@@ -148,7 +148,7 @@ public sealed class PluginService(PluginStore store, PluginHost host, AgentLogs 
         return new PluginInfo(
             record.Name, record.Version, record.Description, record.Assembly, store.FolderOf(record.Name), record.InstalledFrom,
             record.InstalledAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-            record.Enabled, running, running ? now!.Version : "", record.Enabled ? now?.Error ?? "" : "");
+            record.Enabled, running, running ? now!.Version : "", record.Enabled ? now?.Error ?? "" : "", running ? now!.Page : "");
     }
 
     /// <summary>The plugin's name, version and what it is, read in a context of its own that is let go afterwards.</summary>

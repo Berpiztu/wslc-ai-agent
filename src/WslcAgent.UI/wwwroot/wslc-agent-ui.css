@@ -6916,3 +6916,122 @@ html[data-wslc-rows~="outlined"] .wslc-files-table {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* A plugin's own page beside the list (PluginFrame): the frame takes all the
+   room of its column. */
+.wslc-plugin-frame {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+}
+
+/* Settings → Plugins in two columns: the list, its install and the chosen
+   plugin's log at the left, at one width that holds them across with nothing
+   to scroll sideways; the plugin's own page at the right, in all the room left.
+   Nothing in the left column takes room by what it holds (a picker's wrapper
+   grows in a row of fields, .wslc-field-pick, and here it pushed the list down
+   while the log loaded): only the log takes what is left, and only the log and
+   the page scroll. On a screen narrower than both, the page goes under. */
+.wslc-plugins {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    height: 100%;
+    min-height: 0;
+}
+
+.wslc-plugins-side {
+    flex: 0 0 34rem;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+}
+
+.wslc-plugins-side > * {
+    flex: none;
+}
+
+.wslc-plugins-side > .mud-button-root {
+    align-self: flex-start;
+}
+
+.wslc-plugins-side > .wslc-plugin-log {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 6rem;
+    overflow-x: hidden;
+}
+
+/* A log line keeps to one line, cut where the column ends and whole on hover. */
+.wslc-plugins-side > .wslc-plugin-log .wslc-log-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The list is one height, whatever it holds: its header and four plugins, each
+   one row of one height (its switch is the tallest thing in it), and from the
+   fifth on they scroll inside it under a header that stays. A plugin installed
+   or removed moves nothing under it. */
+.wslc-plugins-side > .wslc-plugins-list {
+    --wslc-plugins-head: 2rem;
+    --wslc-plugins-row: 3.25rem;
+    box-sizing: content-box;
+    height: calc(var(--wslc-plugins-head) + 4 * var(--wslc-plugins-row));
+    padding: 0;
+    overflow: hidden;
+}
+
+.wslc-plugins-list thead tr {
+    height: var(--wslc-plugins-head);
+}
+
+.wslc-plugins-list tbody tr {
+    height: var(--wslc-plugins-row);
+}
+
+.wslc-plugins-list > .mud-table-container {
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* The list is drawn in the logs' box under it (.wslc-logs-output): its ground,
+   its line and its corners; the header keeps that ground as it stays on top. */
+.wslc-plugins-list.wslc-logs-output thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--mud-palette-background);
+}
+
+.wslc-plugins-list table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.wslc-plugins-list th:nth-child(2) { width: 7.5rem; }
+.wslc-plugins-list th:nth-child(3) { width: 4rem; }
+.wslc-plugins-list th:nth-child(4) { width: 3rem; }
+
+.wslc-plugins-list tbody tr {
+    cursor: pointer;
+}
+
+.wslc-plugins-list tr.wslc-plugin-chosen td {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.wslc-plugins-page {
+    flex: 1 1 30rem;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 20rem;
+    max-height: 100%;
+    overflow: hidden;
+}

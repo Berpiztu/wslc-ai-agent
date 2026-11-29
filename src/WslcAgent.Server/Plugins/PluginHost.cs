@@ -4,7 +4,8 @@ namespace WslcAgent.Server.Plugins;
 /// <param name="Name">Its name, as installed.</param>
 /// <param name="Version">The version loaded; empty when it is not.</param>
 /// <param name="Error">Why it could not be loaded; empty when it was, or was not tried.</param>
-public sealed record PluginState(string Name, string Version, string Error)
+/// <param name="Page">Its own page, a path of the agent's; empty when it has none.</param>
+public sealed record PluginState(string Name, string Version, string Error, string Page = "")
 {
     public bool Loaded => Version.Length > 0 && Error.Length == 0;
 }
@@ -58,7 +59,7 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
         await _gate.WaitAsync();
         try
         {
-            Stop(record.Name);
+            await StopAsync(record.Name);
             var state = Start(record, folder);
             Log(record.Name, state);
             return state;
@@ -75,7 +76,7 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
         await _gate.WaitAsync();
         try
         {
-            if (Stop(name))
+            if (await StopAsync(name))
             {
                 loggers.CreateLogger(LogPrefix + name).LogWarning("Unloaded");
             }
@@ -83,6 +84,33 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
             lock (_states)
             {
                 _states.Remove(name);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The agent stopping: every plugin unloaded now, each one's background services stopped before the agent ends (PluginShutdown).</summary>
+    public async Task UnloadAllAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            Running = [];
+            foreach (var (name, running) in _running.ToList())
+            {
+                _running.Remove(name);
+                try
+                {
+                    await running.DisposeAsync();
+                    loggers.CreateLogger(LogPrefix + name).LogInformation("Unloaded: the agent is stopping");
+                }
+                catch (Exception exception)
+                {
+                    loggers.CreateLogger(LogPrefix + name).LogWarning("Not unloaded cleanly as the agent stops: {Error}", Said(exception));
+                }
             }
         }
         finally
@@ -119,7 +147,7 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
             var running = new RunningPlugin(assembly, services, context, hosted, loggers.CreateLogger(LogPrefix + record.Name));
             _running[record.Name] = running;
             Running = [.. Running, running];
-            return Keep(new PluginState(record.Name, assembly.Version, ""));
+            return Keep(new PluginState(record.Name, assembly.Version, "", assembly.Page));
         }
         catch (Exception exception)
         {
@@ -157,7 +185,7 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
     }
 
     /// <summary>Takes the plugin off the requests; its services go once what was in its pipeline has had time to end.</summary>
-    private bool Stop(string name)
+    private async Task<bool> StopAsync(string name)
     {
         if (!_running.Remove(name, out var running))
         {
@@ -165,6 +193,16 @@ public sealed class PluginHost(IServiceProvider agent, ILoggerFactory loggers)
         }
 
         Running = [.. Running.Where(plugin => plugin != running)];
+        // Its background services stop now, so the one loaded in its place does not meet what they started; only its services wait for what is under way.
+        try
+        {
+            await running.StopServicesAsync();
+        }
+        catch (Exception exception)
+        {
+            loggers.CreateLogger(LogPrefix + name).LogWarning("Its background services did not stop cleanly: {Error}", Said(exception));
+        }
+
         _ = Task.Delay(Draining).ContinueWith(async _ =>
         {
             try

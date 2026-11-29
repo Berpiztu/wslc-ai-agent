@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH tunnels</title>
+<!-- The agent's own look: MudBlazor's stylesheet, served by the agent, and its
+     theme's colours and sizes, taken from the agent's page this one is shown in
+     (copyTheme below). Opened alone, the same stylesheet with MudBlazor's own
+     light palette. Nothing from anywhere else: the agent works with no internet. -->
+<link href="/_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+<link href="/_content/WslcAgent.UI/wslc-agent-ui.css" rel="stylesheet" />
+<style>
+  /* The type size on the body, never on html: html's is what rem counts from, and set there the theme's size was taken twice. */
+  html, body { margin: 0; height: 100%; background: var(--mud-palette-background); color: var(--mud-palette-text-primary); }
+  body { font-family: var(--mud-typography-default-family, Roboto, "Segoe UI", sans-serif); font-size: var(--mud-typography-body2-size, .875rem); }
+  body { display: flex; flex-direction: column; gap: 6px; padding: 6px; box-sizing: border-box; }
+  .row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+  .grow { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Both lists in the agent's logs box (.wslc-logs-output), as Settings → Plugins draws its own: its ground, line and corners. The tunnels keep their height; the events take what is left and scroll. */
+  .tunnels.wslc-logs-output { flex: none; overflow: hidden; padding: 0; }
+  .mud-table table { table-layout: fixed; width: 100%; }
+  .mud-table th, .mud-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mud-table th { background-color: var(--mud-palette-background); }
+  td.n, th.n { text-align: right; }
+  #tunnels tbody tr { cursor: pointer; }
+  tr.picked td { background: var(--mud-palette-primary-hover, rgba(89,74,226,.06)); }
+  .mud-chip { min-width: 84px; justify-content: center; margin: 0 4px 0 0; }
+  .k-up { color: var(--mud-palette-success); } .k-dropped, .k-failed { color: var(--mud-palette-error); } .k-start, .k-stopped { color: var(--mud-palette-text-secondary); }
+  .mud-button-root { margin-right: 4px; }
+  input.field { font: inherit; color: var(--mud-palette-text-primary); background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-inputs);
+                border-radius: var(--mud-default-borderradius, 4px); padding: 4px 6px; width: 100%; box-sizing: border-box; height: 30px; }
+  input.field:focus { outline: 2px solid var(--mud-palette-primary); outline-offset: -1px; }
+  /* What comes and goes keeps its place: the message line and the edit row are always there, empty or hidden. */
+  #message { color: var(--mud-palette-error); min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #edit.idle { visibility: hidden; }
+  .events .mud-table th { position: sticky; top: 0; z-index: 1; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <span id="title" class="mud-typography mud-typography-h6">SSH tunnels</span>
+    <span class="grow mud-typography mud-typography-body2 mud-text-secondary">Each tunnel's ssh is started again a few seconds after it ends, whatever ended it. A click on a row shows its events; again, all of them.</span>
+    <button id="add" class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-small" type="button"><span class="mud-button-label">Add tunnel</span></button>
+  </div>
+  <div id="message" class="mud-typography mud-typography-body2"></div>
+  <div class="tunnels mud-table mud-simple-table mud-table-dense mud-table-hover wslc-logs-output">
+    <div class="mud-table-container">
+      <table id="tunnels">
+        <colgroup><col style="width:12%"><col style="width:15%"><col style="width:13%"><col style="width:13%"><col style="width:6%"><col style="width:9%"><col style="width:9%"><col><col style="width:300px"></colgroup>
+        <thead><tr><th>Tunnel</th><th>Destination</th><th>Forward (-R)</th><th>State</th><th class="n">Starts</th><th class="n">Drops 24 h / all</th><th class="n">Failures 24 h / all</th><th>Last end</th><th></th></tr></thead>
+        <tbody></tbody>
+        <tfoot id="edit" class="idle"><tr>
+          <td><input id="f-name" class="field" placeholder="vps 8070"></td>
+          <td><input id="f-destination" class="field" placeholder="user@vps.example.com"></td>
+          <td><input id="f-forward" class="field" placeholder="8070:127.0.0.1:8070"></td>
+          <td><label class="mud-typography mud-typography-body2"><input id="f-enabled" type="checkbox" checked> On</label></td>
+          <td><input id="f-port" class="field" type="number" min="1" max="65535" value="22" title="The VPS's SSH port"></td>
+          <td colspan="3"></td>
+          <td>
+            <button id="save" class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-small" type="button"><span class="mud-button-label">Save</span></button>
+            <button id="cancel" class="mud-button-root mud-button mud-button-outlined mud-button-outlined-size-small" type="button"><span class="mud-button-label">Cancel</span></button>
+          </td>
+        </tr></tfoot>
+      </table>
+    </div>
+  </div>
+  <div class="row"><span id="events-title" class="mud-typography mud-typography-subtitle2">Events</span></div>
+  <div class="events wslc-logs-output">
+    <div class="mud-table mud-simple-table mud-table-dense">
+      <div class="mud-table-container">
+        <table id="events">
+          <colgroup><col style="width:170px"><col style="width:14%"><col style="width:90px"><col style="width:90px"><col style="width:70px"><col></colgroup>
+          <thead><tr><th>When</th><th>Tunnel</th><th>What</th><th class="n">Ran (s)</th><th class="n">Exit</th><th>Why</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+<script>
+  const api = "/api/v1/plugins/ssh-tunnels";
+  const embedded = new URLSearchParams(location.search).has("embedded");
+  let state = { tunnels: [], events: [] }, picked = null, editing = null;
+
+  const $ = id => document.getElementById(id);
+  const text = value => value === null || value === undefined ? "" : String(value);
+  const when = at => at ? new Date(at).toLocaleString() : "";
+  const cell = (value, className, title) => { const td = document.createElement("td"); td.textContent = text(value); if (className) td.className = className; td.title = text(title ?? value); return td; };
+  const chipColour = { up: "success", connecting: "warning", waiting: "warning", invalid: "error", off: "" };
+
+  /* The agent's theme, as the agent's page that shows this one has it now: every
+     MudBlazor and agent variable, light or dark and the user's own Layout, read
+     again at each refresh so a change of theme follows. Only a page of the same
+     origin can be read: opened alone, MudBlazor's own palette stands. */
+  function copyTheme() {
+    try {
+      if (window.parent === window) return;
+      const theirs = window.parent.getComputedStyle(window.parent.document.documentElement), mine = document.documentElement.style;
+      for (let i = 0; i < theirs.length; i++) {
+        const name = theirs[i];
+        if (name.startsWith("--mud-") || name.startsWith("--wslc-")) mine.setProperty(name, theirs.getPropertyValue(name));
+      }
+    } catch { /* another origin: its theme is not ours to read */ }
+  }
+
+  async function call(method, path, body) {
+    const answer = await fetch(api + path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    if (!answer.ok) { const problem = await answer.json().catch(() => ({})); throw new Error(problem.detail || `${answer.status} ${answer.statusText}`); }
+    return answer.json();
+  }
+
+  async function refresh() {
+    copyTheme();
+    try { state = await call("GET", "/state"); $("message").textContent = ""; draw(); }
+    catch (error) { $("message").textContent = "The agent does not answer: " + error.message; }
+  }
+
+  function button(label, onclick, disabled, filled) {
+    const b = document.createElement("button"); b.type = "button";
+    b.className = filled ? "mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-small" : "mud-button-root mud-button mud-button-outlined mud-button-outlined-size-small";
+    const span = document.createElement("span"); span.className = "mud-button-label"; span.textContent = label; b.append(span);
+    b.onclick = onclick; b.disabled = !!disabled; if (disabled) b.classList.add("mud-button-disabled"); return b;
+  }
+
+  function chip(status) {
+    const c = document.createElement("div"), colour = chipColour[status] ?? "";
+    c.className = "mud-chip mud-chip-filled mud-chip-size-small" + (colour ? " mud-chip-color-" + colour : "");
+    const content = document.createElement("span"); content.className = "mud-chip-content"; content.textContent = status; c.append(content); return c;
+  }
+
+  function draw() {
+    const rows = $("tunnels").tBodies[0]; rows.replaceChildren();
+    for (const status of state.tunnels) {
+      const t = status.tunnel, c = status.counts, row = document.createElement("tr");
+      if (picked === t.name) row.className = "picked";
+      row.append(cell(t.name), cell(`${t.destination}${t.port !== 22 ? " -p " + t.port : ""}`), cell(t.forward));
+      const stateCell = document.createElement("td");
+      stateCell.append(chip(status.state), status.since ? new Date(status.since).toLocaleTimeString() : "");
+      stateCell.title = status.invalid || (status.nextStart ? "next start " + when(status.nextStart) : status.processId ? "ssh pid " + status.processId : "");
+      row.append(stateCell, cell(c.starts, "n"), cell(`${c.dropsToday} / ${c.drops}`, "n"), cell(`${c.failuresToday} / ${c.failures}`, "n"));
+      const last = c.lastEnd;
+      row.append(cell(last ? `${when(last.at)} · ${last.reason}` : "", "", last ? `${when(last.at)} · ${last.kind}, exit code ${last.exitCode}, after ${last.seconds} s · ${last.reason}` : ""));
+      const actions = document.createElement("td");
+      actions.append(button("Restart", () => act("POST", `/tunnels/${encodeURIComponent(t.name)}/restart`), status.state === "off" || status.state === "invalid"),
+                     button(t.enabled ? "Off" : "On", () => act("PUT", `/tunnels/${encodeURIComponent(t.name)}`, { ...t, enabled: !t.enabled })),
+                     button("Edit", () => edit(t)),
+                     button("Remove", () => confirm(`Remove ${t.name}? Its ssh is ended.`) && act("DELETE", `/tunnels/${encodeURIComponent(t.name)}`)));
+      row.append(actions);
+      row.onclick = event => { if (!event.target.closest("button")) { picked = picked === t.name ? null : t.name; draw(); } };
+      rows.append(row);
+    }
+    if (state.tunnels.length === 0) { const row = document.createElement("tr"); const td = cell("No tunnel yet: Add tunnel."); td.colSpan = 9; row.append(td); rows.append(row); }
+
+    $("events-title").textContent = picked ? `Events of ${picked}` : "Events";
+    const events = $("events").tBodies[0]; events.replaceChildren();
+    for (const e of state.events.filter(e => !picked || e.tunnel.toLowerCase() === picked.toLowerCase())) {
+      const row = document.createElement("tr");
+      row.append(cell(when(e.at)), cell(e.tunnel), cell(e.kind, "k-" + e.kind), cell(e.seconds, "n"), cell(e.exitCode, "n"), cell(e.reason));
+      events.append(row);
+    }
+  }
+
+  async function act(method, path, body) {
+    try { await call(method, path, body); await refresh(); } catch (error) { $("message").textContent = error.message; }
+  }
+
+  function edit(tunnel) {
+    editing = tunnel ? tunnel.name : null;
+    $("f-name").value = tunnel?.name ?? ""; $("f-destination").value = tunnel?.destination ?? "";
+    $("f-forward").value = tunnel?.forward ?? ""; $("f-port").value = tunnel?.port ?? 22; $("f-enabled").checked = tunnel?.enabled ?? true;
+    $("edit").classList.remove("idle"); $("f-name").focus();
+  }
+
+  // Inside the agent its title bar says the plugin's name: not said twice.
+  if (embedded) $("title").hidden = true;
+  $("add").onclick = () => edit(null);
+  $("cancel").onclick = () => { $("edit").classList.add("idle"); editing = null; };
+  $("save").onclick = async () => {
+    const tunnel = { name: $("f-name").value.trim(), destination: $("f-destination").value.trim(), port: Number($("f-port").value), forward: $("f-forward").value.trim(), enabled: $("f-enabled").checked };
+    try { await call("PUT", `/tunnels/${encodeURIComponent(editing ?? tunnel.name)}`, tunnel); $("edit").classList.add("idle"); editing = null; await refresh(); }
+    catch (error) { $("message").textContent = error.message; }
+  };
+
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+</body>
+</html>

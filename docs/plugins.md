@@ -50,6 +50,17 @@ A plugin is a standard ASP.NET Core **hosting startup**: an assembly with
   switched, loaded, not loaded and why, unloaded, removed). The Logs page's
   **Plugins** filter shows every plugin's lines together, their source saying
   which; Settings → Plugins shows one plugin's.
+- **A page of its own.** A plugin that serves a page (a monitor, its settings)
+  names its path in its assembly, `[assembly: AssemblyMetadata("PluginPage",
+  "/plugins/my-plugin")]` (in the project, `<AssemblyMetadata Include="PluginPage"
+  Value="/plugins/my-plugin" />`): Settings → Plugins shows it beside the list when
+  the plugin's row is chosen (`?plugin=NAME` in the address), in a frame of the
+  agent's own origin, with `?embedded=1` added; a page there can read the agent's
+  theme (`--mud-*`, `--wslc-*`) from its parent and use MudBlazor's stylesheet,
+  `/_content/MudBlazor/MudBlazor.min.css`, to look as the agent does. A native
+  client opens it in the system's browser. A path outside `/api` sends a browser
+  that is not signed in to the sign-in screen and back. A request the page makes
+  (its `Referer` is the page) is not written in the log.
 - **A plugin that fails does not stop the agent.** It is not loaded, and the
   reason is in Settings and in the log.
 
@@ -95,6 +106,8 @@ internal sealed class Endpoints : IStartupFilter
 }
 ```
 
-Its paths are its own choice; `/api/v1/plugins/<its name>/…` keeps them apart
+The plugins any installation may want are in this repository's `plugin/`
+(`plugin/ssh-tunnels`: the machine's reverse SSH tunnels kept up, with a page that
+says when and why each one fell). Its paths are its own choice; `/api/v1/plugins/<its name>/…` keeps them apart
 from the agent's. Publish it to a folder of its own (`dotnet publish -c
 Release -o <folder>`) and install the .dll from there.

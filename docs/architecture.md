@@ -58,7 +58,9 @@ records.
   while the agent runs, only when installed and switched on in Settings →
   Plugins: ASP.NET Core hosting startups in a .dll, each with services of its
   own and its middleware behind the agent's login (`WslcAgent.Server/Plugins/`,
-  [plugins.md](plugins.md)). Nothing of a plugin lives in this repository.
+  [plugins.md](plugins.md)). A plugin of one application lives in that
+  application's repository; one any installation may want is in `plugin/`,
+  built and installed apart from the agent (`plugin/ssh-tunnels`).
 
 ## Rules that shape the code
 

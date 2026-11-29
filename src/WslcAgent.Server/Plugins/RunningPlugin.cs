@@ -76,12 +76,30 @@ internal sealed class RunningPlugin : IAsyncDisposable
         {
             http.Items.Remove(_onwardKey);
             http.RequestServices = agents;
-            if (!wentOn)
+            if (!wentOn && !FromOwnPage(http))
             {
                 _log.LogInformation("{Method} {Path} answered {Status} in {Milliseconds} ms to {Caller}", http.Request.Method, http.Request.Path.Value,
                     http.Response.StatusCode, (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, CallerOf(http));
             }
         }
+    }
+
+    /// <summary>
+    /// The plugin's own page, or a request its page makes (its <c>Referer</c> is the
+    /// page): not written in the log, which a page that reads its state every few
+    /// seconds would fill. What any other caller asks is written.
+    /// </summary>
+    private bool FromOwnPage(HttpContext http)
+    {
+        var page = Assembly.Page;
+        if (page.Length == 0)
+        {
+            return false;
+        }
+
+        var from = http.Request.Headers.Referer.ToString();
+        return http.Request.Path.StartsWithSegments(page, StringComparison.OrdinalIgnoreCase)
+            || (Uri.TryCreate(from, UriKind.Absolute, out var referer) && referer.AbsolutePath.StartsWith(page, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The header a caller names itself with: a container sends its own name, which its address does not tell.</summary>
@@ -101,14 +119,26 @@ internal sealed class RunningPlugin : IAsyncDisposable
         return $"{(named.Length > 0 ? named : "a caller that gave no name")} from {address}" + (program.Length > 0 ? $" ({program})" : "");
     }
 
-    /// <summary>Its background services stopped, its services disposed and its assemblies let go.</summary>
-    public async ValueTask DisposeAsync()
+    /// <summary>Its background services stopped, at once and once: what they started (a process, a connection) ends with them.</summary>
+    public async Task StopServicesAsync()
     {
+        if (Interlocked.Exchange(ref _stopped, 1) == 1)
+        {
+            return;
+        }
+
         foreach (var service in _hosted.Reverse())
         {
             await service.StopAsync(CancellationToken.None);
         }
+    }
 
+    private int _stopped;
+
+    /// <summary>Its background services stopped, when they are not yet, its services disposed and its assemblies let go.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await StopServicesAsync();
         await _services.DisposeAsync();
         _context.Unload();
     }
