@@ -7,6 +7,8 @@ namespace Berpiztu.SshTunnels;
 /// <item><c>GET /plugins/ssh-tunnels</c>: the page (a path outside <c>/api</c>, so a
 /// browser that is not signed in is sent to the sign-in screen and back).</item>
 /// <item><c>GET /api/v1/plugins/ssh-tunnels/state</c>: every tunnel and the last events.</item>
+/// <item><c>GET /api/v1/plugins/ssh-tunnels/tunnels</c>: every tunnel as written, the config Save JSON downloads.</item>
+/// <item><c>PUT /api/v1/plugins/ssh-tunnels/tunnels</c>: every tunnel replaced by the body's list, the config Load JSON uploads; all of it right or nothing kept.</item>
 /// <item><c>PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: a tunnel written (body: <see cref="Tunnel"/>, its name may change it).</item>
 /// <item><c>DELETE /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: removed, its ssh ended.</item>
 /// <item><c>POST /api/v1/plugins/ssh-tunnels/tunnels/{name}/restart</c>: its ssh started again now.</item>
@@ -55,6 +57,34 @@ internal sealed class Endpoints : IStartupFilter
                 await Results.Json(new { tunnels = supervisor.Status(), events = http.RequestServices.GetRequiredService<TunnelEvents>().Newest(ShownEvents) }, Json).ExecuteAsync(http);
                 return;
 
+            case ["tunnels"] when HttpMethods.IsGet(method):
+                await Results.Json(store.All(), Json).ExecuteAsync(http);
+                return;
+
+            case ["tunnels"] when HttpMethods.IsPut(method):
+                List<Tunnel>? loaded;
+                try
+                {
+                    loaded = await JsonSerializer.DeserializeAsync<List<Tunnel>>(http.Request.Body, Json, http.RequestAborted);
+                }
+                catch (JsonException error)
+                {
+                    await Problem(http, StatusCodes.Status400BadRequest, $"Not a list of tunnels: {error.Message}");
+                    return;
+                }
+
+                var wrong = Wrong(loaded);
+                if (wrong is not null)
+                {
+                    await Problem(http, StatusCodes.Status400BadRequest, wrong);
+                    return;
+                }
+
+                store.ReplaceAll(loaded!);
+                await supervisor.ApplyAsync();
+                await Results.Json(supervisor.Status(), Json).ExecuteAsync(http);
+                return;
+
             case ["tunnels", var name] when HttpMethods.IsPut(method):
                 var tunnel = await JsonSerializer.DeserializeAsync<Tunnel>(http.Request.Body, Json, http.RequestAborted);
                 var invalid = tunnel is null ? "No tunnel in the body." : tunnel.Invalid();
@@ -100,6 +130,36 @@ internal sealed class Endpoints : IStartupFilter
                 await Problem(http, StatusCodes.Status404NotFound, $"No such call: {method} {Api}/{string.Join('/', parts)}.");
                 return;
         }
+    }
+
+    /// <summary>Why a loaded config cannot replace the tunnels, naming the tunnel at fault; null when it can. Nothing is kept unless all of it is right.</summary>
+    private static string? Wrong(List<Tunnel>? tunnels)
+    {
+        if (tunnels is null)
+        {
+            return "No tunnels in the file: it is a JSON list, as Save JSON writes it.";
+        }
+
+        for (var i = 0; i < tunnels.Count; i++)
+        {
+            var tunnel = tunnels[i];
+            if (tunnel?.Name is null || tunnel.Destination is null || tunnel.Forward is null)
+            {
+                return $"Tunnel {i + 1} of the file lacks its name, destination or forward.";
+            }
+
+            if (tunnel.Invalid() is { } invalid)
+            {
+                return $"{tunnel.Name}: {invalid}";
+            }
+
+            if (tunnels.Take(i).Any(earlier => TunnelStore.Same(earlier.Name, tunnel.Name)))
+            {
+                return $"Two tunnels are called {tunnel.Name}.";
+            }
+        }
+
+        return null;
     }
 
     private static Task Problem(HttpContext http, int status, string detail) =>

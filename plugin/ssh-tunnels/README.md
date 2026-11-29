@@ -30,6 +30,10 @@ is loaded at once; **Open** on its row opens its page, `/plugins/ssh-tunnels`.
 - **Events**: every start, up, drop, failure and stop, the newest first, with how
   long that `ssh` ran, its exit code and why it ended. A click on a tunnel's row
   shows its own; again, all.
+- **Load JSON** and **Save JSON**, at the end of the tunnels' title: Save
+  downloads every tunnel as written, `ssh-tunnels.json`; Load puts such a file in
+  place of every tunnel, after asking, and keeps nothing of it unless every
+  tunnel in it is right.
 - Read again every 3 seconds.
 
 ## How a tunnel runs
@@ -55,5 +59,6 @@ the agent. Every event is also a line of the agent's log, under
 ## Its API
 
 Behind the agent's login: `GET /api/v1/plugins/ssh-tunnels/state`,
-`PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}` (body `{ name, destination, port,
+`GET …/tunnels` (every tunnel), `PUT …/tunnels` (every tunnel replaced by the
+body's list), `PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}` (body `{ name, destination, port,
 forward, enabled }`), `DELETE …/tunnels/{name}`, `POST …/tunnels/{name}/restart`.

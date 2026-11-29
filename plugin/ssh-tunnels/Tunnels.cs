@@ -60,6 +60,15 @@ public sealed class TunnelStore
         }
     }
 
+    /// <summary>Every tunnel replaced by these: a config loaded whole.</summary>
+    public void ReplaceAll(IEnumerable<Tunnel> tunnels)
+    {
+        lock (_gate)
+        {
+            Save([.. tunnels]);
+        }
+    }
+
     public bool Remove(string name)
     {
         lock (_gate)
