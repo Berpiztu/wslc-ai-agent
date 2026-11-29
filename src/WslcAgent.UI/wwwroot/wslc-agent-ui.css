@@ -7001,30 +7001,55 @@ html[data-wslc-rows~="outlined"] .wslc-files-table {
     height: var(--wslc-plugins-row);
 }
 
+/* Only the rows scroll, their scroll bar beside them alone, the header fixed
+   over them: every row is a table of its own, of one width, and the scroll
+   bar's gutter is kept on the header too, so its columns stay over the rows'. */
 .wslc-plugins-list > .mud-table-container {
     height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-}
-
-/* The list is drawn in the logs' box under it (.wslc-logs-output): its ground,
-   its line and its corners; its header is on the panel's ground, as the log's
-   title is, and stays on top as the rows scroll. */
-.wslc-plugins-list.wslc-logs-output thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background-color: var(--mud-palette-surface);
+    overflow: hidden;
 }
 
 .wslc-plugins-list table {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+}
+
+.wslc-plugins-list thead,
+.wslc-plugins-list tbody {
+    display: block;
+    scrollbar-gutter: stable;
+}
+
+.wslc-plugins-list thead {
+    flex: none;
+    overflow: hidden;
+}
+
+.wslc-plugins-list tbody {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.wslc-plugins-list table tr {
+    display: table;
     table-layout: fixed;
     width: 100%;
 }
 
-.wslc-plugins-list th:nth-child(2) { width: 7.5rem; }
-.wslc-plugins-list th:nth-child(3) { width: 4rem; }
-.wslc-plugins-list th:nth-child(4) { width: 3rem; }
+/* The list is drawn in the logs' box under it (.wslc-logs-output): its ground,
+   its line and its corners; its header is on the panel's ground, as the log's
+   title is. */
+.wslc-plugins-list.wslc-logs-output thead th {
+    background-color: var(--mud-palette-surface);
+}
+
+.wslc-plugins-list tr > :nth-child(2) { width: 7.5rem; }
+.wslc-plugins-list tr > :nth-child(3) { width: 4rem; }
+.wslc-plugins-list tr > :nth-child(4) { width: 3rem; }
 
 .wslc-plugins-list tbody tr {
     cursor: pointer;

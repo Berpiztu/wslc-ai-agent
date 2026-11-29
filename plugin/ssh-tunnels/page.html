@@ -26,13 +26,27 @@
   #note.wrong { color: var(--mud-palette-error); }
   /* Load JSON and Save JSON at the title's end, never squeezed by the note. */
   #config-actions { flex: none; display: flex; }
-  /* Each list in the agent's logs box (.wslc-logs-output) filling its panel, its header staying on top as it scrolls. */
-  .panel > .wslc-logs-output { flex: 1 1 auto; min-height: 0; margin: 6px; padding: 0; overflow: auto; }
-  .panel > .wslc-logs-output > .mud-table { background-color: transparent; }
-  .mud-table table { table-layout: fixed; width: 100%; }
+  /* Each list in the agent's logs box (.wslc-logs-output) filling its panel: its header fixed, and only its rows scroll,
+     their scroll bar beside them alone. Every row is a table of its own, of one width, with the scroll bar's gutter kept
+     on the header too, so the columns of header and rows stay one over the other. */
+  .panel > .wslc-logs-output { flex: 1 1 auto; min-height: 0; margin: 6px; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .panel > .wslc-logs-output > .mud-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background-color: transparent; }
+  .panel .mud-table-container { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .panel table { display: flex; flex-direction: column; height: 100%; width: 100%; }
+  .panel thead, .panel tbody { display: block; scrollbar-gutter: stable; }
+  .panel thead { flex: none; overflow: hidden; }
+  .panel tbody { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  .panel .mud-table table tr { display: table; table-layout: fixed; width: 100%; }
   .mud-table th, .mud-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The header on the panel's ground, as Settings → Plugins draws its list's. */
-  .mud-table th { background-color: var(--mud-palette-surface); position: sticky; top: 0; z-index: 1; }
+  .mud-table th { background-color: var(--mud-palette-surface); }
+  /* Every column one width, whatever it holds: what does not fit is cut, and whole on hover. */
+  #tunnels tr > :nth-child(1) { width: 2.5rem; }
+  #tunnels tr > :nth-child(2) { width: 10%; } #tunnels tr > :nth-child(3), #tunnels tr > :nth-child(4) { width: 13%; }
+  #tunnels tr > :nth-child(5) { width: 7.5rem; } #tunnels tr > :nth-child(6), #tunnels tr > :nth-child(7) { width: 5.5rem; }
+  #tunnels tr > :nth-child(9) { width: 4.5rem; } #tunnels tr > :nth-child(10) { width: 8.5rem; }
+  #events tr > :nth-child(1) { width: 170px; } #events tr > :nth-child(2) { width: 14%; }
+  #events tr > :nth-child(3), #events tr > :nth-child(4) { width: 90px; } #events tr > :nth-child(5) { width: 70px; }
   td.n, th.n { text-align: right; }
   #tunnels tbody tr { cursor: pointer; }
   .mud-chip { min-width: 84px; justify-content: center; margin: 0; }
@@ -41,7 +55,7 @@
   input.field { font: inherit; color: var(--mud-palette-text-primary); background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-inputs);
                 border-radius: var(--mud-default-borderradius, 4px); padding: 4px 6px; width: 100%; box-sizing: border-box; height: 30px; }
   input.field:focus { outline: 2px solid var(--mud-palette-primary); outline-offset: -1px; }
-  /* The edit row is always there, hidden while nothing is edited: what comes and goes keeps its place. */
+  /* The edit row is always there, the last of the rows, hidden while nothing is edited: what comes and goes keeps its place. */
   #edit.idle { visibility: hidden; }
 </style>
 </head>
@@ -57,19 +71,17 @@
       <div class="mud-table mud-simple-table mud-table-dense mud-table-hover">
         <div class="mud-table-container">
           <table id="tunnels">
-            <!-- Every column one width, whatever it holds: what does not fit is cut, and whole on hover. -->
-            <colgroup><col style="width:10%"><col style="width:13%"><col style="width:13%"><col style="width:7.5rem"><col style="width:5.5rem"><col style="width:5.5rem"><col><col style="width:4.5rem"><col style="width:8.5rem"></colgroup>
-            <thead><tr><th>Tunnel</th><th>Destination</th><th>Forward (-R)</th><th>State</th><th class="n" title="In the last 24 hours / in all">Drops</th><th class="n" title="In the last 24 hours / in all">Failures</th><th>Last end</th><th>On</th><th id="add-cell" class="actions"></th></tr></thead>
-            <tbody></tbody>
-            <tfoot id="edit" class="idle"><tr>
+            <thead><tr><th class="n">#</th><th>Tunnel</th><th>Destination</th><th>Forward (-R)</th><th>State</th><th class="n" title="In the last 24 hours / in all">Drops</th><th class="n" title="In the last 24 hours / in all">Failures</th><th>Last end</th><th>On</th><th id="add-cell" class="actions"></th></tr></thead>
+            <tbody><tr id="edit" class="idle">
+              <td></td>
               <td><input id="f-name" class="field" placeholder="vps 8070" title="Its name"></td>
               <td><input id="f-destination" class="field" placeholder="user@vps.example.com" title="The VPS's account"></td>
               <td><input id="f-forward" class="field" placeholder="8070:127.0.0.1:8070" title="What the VPS listens on and where it goes here, as -R takes it"></td>
               <td><input id="f-port" class="field" type="number" min="1" max="65535" value="22" title="The VPS's SSH port"></td>
-              <td colspan="3"></td>
+              <td></td><td></td><td></td>
               <td id="f-enabled-cell"></td>
               <td id="edit-actions" class="actions"></td>
-            </tr></tfoot>
+            </tr></tbody>
           </table>
         </div>
       </div>
@@ -81,7 +93,6 @@
       <div class="mud-table mud-simple-table mud-table-dense">
         <div class="mud-table-container">
           <table id="events">
-            <colgroup><col style="width:170px"><col style="width:14%"><col style="width:90px"><col style="width:90px"><col style="width:70px"><col></colgroup>
             <thead><tr><th>When</th><th>Tunnel</th><th>What</th><th class="n">Ran (s)</th><th class="n">Exit</th><th>Why</th></tr></thead>
             <tbody></tbody>
           </table>
@@ -162,11 +173,13 @@
   }
 
   function draw() {
-    const rows = $("tunnels").tBodies[0]; rows.replaceChildren();
-    for (const status of state.tunnels) {
+    // The tunnels drawn again before the edit row, which stays as it is: what is being typed in it is never lost.
+    const rows = $("tunnels").tBodies[0], editRow = $("edit");
+    for (const old of [...rows.rows]) { if (old !== editRow) old.remove(); }
+    for (const [index, status] of state.tunnels.entries()) {
       const t = status.tunnel, c = status.counts, row = document.createElement("tr");
       if (picked === t.name) row.className = "wslc-row-chosen";
-      row.append(cell(t.name), cell(`${t.destination}${t.port !== 22 ? " -p " + t.port : ""}`), cell(t.forward));
+      row.append(cell(index + 1, "n"), cell(t.name), cell(`${t.destination}${t.port !== 22 ? " -p " + t.port : ""}`), cell(t.forward));
       const stateCell = document.createElement("td");
       // The chip alone: when it came to that state, its next start, its ssh and how many times it was started are its tooltip.
       stateCell.append(chip(status.state));
@@ -183,9 +196,9 @@
                      iconButton("remove", "Remove", "error", () => confirm(`Remove ${t.name}? Its ssh is ended.`) && act("DELETE", `/tunnels/${encodeURIComponent(t.name)}`)));
       row.append(on, actions);
       row.onclick = event => { if (!event.target.closest("button, label")) { picked = picked === t.name ? null : t.name; draw(); } };
-      rows.append(row);
+      rows.insertBefore(row, editRow);
     }
-    if (state.tunnels.length === 0) { const row = document.createElement("tr"); const td = cell("No tunnel yet: the green + of the header adds one."); td.colSpan = 9; row.append(td); rows.append(row); }
+    if (state.tunnels.length === 0) { const row = document.createElement("tr"); const td = cell("No tunnel yet: the green + of the header adds one."); td.colSpan = 10; row.append(td); rows.insertBefore(row, editRow); }
 
     $("events-title").textContent = picked ? `Events of ${picked}` : "Events";
     const events = $("events").tBodies[0]; events.replaceChildren();
@@ -205,7 +218,7 @@
     $("f-name").value = tunnel?.name ?? ""; $("f-destination").value = tunnel?.destination ?? "";
     $("f-forward").value = tunnel?.forward ?? ""; $("f-port").value = tunnel?.port ?? 22;
     enabledNow = tunnel?.enabled ?? true; $("f-enabled-cell").replaceChildren(toggle(enabledNow, event => { enabledNow = event.target.checked; }));
-    $("edit").classList.remove("idle"); $("f-name").focus();
+    $("edit").classList.remove("idle"); $("edit").scrollIntoView({ block: "nearest" }); $("f-name").focus();
   }
 
   /* Save JSON: every tunnel as written, downloaded as one file; Load JSON: such a file put in place of every tunnel, after asking. */
