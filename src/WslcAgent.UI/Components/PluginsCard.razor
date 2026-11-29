@@ -34,7 +34,7 @@
                     }
                     @foreach (var plugin in _list.Plugins)
                     {
-                        <tr @key="plugin.Name" class="@(plugin.Name == Chosen?.Name ? "wslc-plugin-chosen" : "")" @onclick="@(() => ChooseAsync(plugin))">
+                        <tr @key="plugin.Name" class="@(plugin.Name == Chosen?.Name ? "wslc-row-chosen" : "")" @onclick="@(() => ChooseAsync(plugin))">
                             <td class="wslc-plugin-cell" title="@TitleOf(plugin)"><b>@plugin.Name</b> <span class="wslc-mono mud-text-secondary">@VersionOf(plugin)</span></td>
                             <td title="@(plugin.Error.Length > 0 ? $"Not loaded: {plugin.Error}" : StateOf(plugin))"><MudChip T="string" Size="Size.Small" Color="@ColorOf(plugin)" Variant="Variant.Filled">@StateOf(plugin)</MudChip></td>
                             <td @onclick:stopPropagation="true"><MudSwitch T="bool" Value="plugin.Enabled" ValueChanged="@(on => SwitchAsync(plugin, on))" Color="Color.Primary" Disabled="_busy" /></td>

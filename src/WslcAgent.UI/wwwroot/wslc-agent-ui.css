@@ -1877,6 +1877,13 @@
     background-color: color-mix(in srgb, var(--mud-palette-success) 14%, transparent);
 }
 
+/* A table's row chosen with a click (tr.wslc-row-chosen: Settings → Plugins, a
+   plugin's own page) keeps the ground the pointer gave it: MudBlazor's own
+   hover, held. */
+tr.wslc-row-chosen {
+    background-color: var(--mud-palette-table-hover);
+}
+
 .mud-tabs .mud-tabs-toolbar .mud-tab-slider {
     background-color: var(--mud-palette-success);
 }
@@ -7001,12 +7008,13 @@ html[data-wslc-rows~="outlined"] .wslc-files-table {
 }
 
 /* The list is drawn in the logs' box under it (.wslc-logs-output): its ground,
-   its line and its corners; the header keeps that ground as it stays on top. */
+   its line and its corners; its header is on the panel's ground, as the log's
+   title is, and stays on top as the rows scroll. */
 .wslc-plugins-list.wslc-logs-output thead th {
     position: sticky;
     top: 0;
     z-index: 1;
-    background-color: var(--mud-palette-background);
+    background-color: var(--mud-palette-surface);
 }
 
 .wslc-plugins-list table {
@@ -7020,10 +7028,6 @@ html[data-wslc-rows~="outlined"] .wslc-files-table {
 
 .wslc-plugins-list tbody tr {
     cursor: pointer;
-}
-
-.wslc-plugins-list tr.wslc-plugin-chosen td {
-    background: var(--mud-palette-action-default-hover);
 }
 
 .wslc-plugins-page {
