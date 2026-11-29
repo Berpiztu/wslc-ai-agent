@@ -12,79 +12,89 @@
 <link href="/_content/WslcAgent.UI/wslc-agent-ui.css" rel="stylesheet" />
 <style>
   /* The type size on the body, never on html: html's is what rem counts from, and set there the theme's size was taken twice. */
-  html, body { margin: 0; height: 100%; background: var(--mud-palette-background); color: var(--mud-palette-text-primary); }
+  html, body { margin: 0; height: 100%; background: var(--mud-palette-surface); color: var(--mud-palette-text-primary); }
   body { font-family: var(--mud-typography-default-family, Roboto, "Segoe UI", sans-serif); font-size: var(--mud-typography-body2-size, .875rem); }
+  /* Two panels, one over the other, of one height each: the tunnels above, their events below. */
   body { display: flex; flex-direction: column; gap: 6px; padding: 6px; box-sizing: border-box; }
-  .row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+  /* A panel on the lists' ground, its title on their header's: as Settings → Plugins draws its lists. */
+  .panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+           background-color: var(--mud-palette-background); border: 1px solid var(--mud-palette-lines-default); border-radius: var(--mud-default-borderradius); }
+  .panel-title { flex: none; display: flex; align-items: center; gap: 8px; height: 2.25rem; padding: 0 12px;
+                 background-color: var(--mud-palette-surface); border-bottom: 1px solid var(--mud-palette-lines-default); }
   .grow { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* Both lists in the agent's logs box (.wslc-logs-output), as Settings → Plugins draws its own: its ground, line and corners. The tunnels keep their height; the events take what is left and scroll. */
-  .tunnels.wslc-logs-output { flex: none; overflow: hidden; padding: 0; }
+  /* The note of the tunnels' title, or what went wrong in its place, in the error's colour: one line that keeps its place. */
+  #note.wrong { color: var(--mud-palette-error); }
+  /* Each list in the agent's logs box (.wslc-logs-output) filling its panel, its header staying on top as it scrolls. */
+  .panel > .wslc-logs-output { flex: 1 1 auto; min-height: 0; margin: 6px; padding: 0; overflow: auto; }
+  .panel > .wslc-logs-output > .mud-table { background-color: transparent; }
   .mud-table table { table-layout: fixed; width: 100%; }
   .mud-table th, .mud-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The header on the panel's ground, as Settings → Plugins draws its list's. */
-  .mud-table th { background-color: var(--mud-palette-surface); }
+  .mud-table th { background-color: var(--mud-palette-surface); position: sticky; top: 0; z-index: 1; }
   td.n, th.n { text-align: right; }
   #tunnels tbody tr { cursor: pointer; }
-  /* The events' table on the box's ground, as the tunnels' and Settings → Plugins' are: MudBlazor gives a table its own. */
-  .events > .mud-table { background-color: transparent; }
   .mud-chip { min-width: 84px; justify-content: center; margin: 0; }
   .k-up { color: var(--mud-palette-success); } .k-dropped, .k-failed { color: var(--mud-palette-error); } .k-start, .k-stopped { color: var(--mud-palette-text-secondary); }
   td.actions, th.actions { text-align: right; }
   input.field { font: inherit; color: var(--mud-palette-text-primary); background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-inputs);
                 border-radius: var(--mud-default-borderradius, 4px); padding: 4px 6px; width: 100%; box-sizing: border-box; height: 30px; }
   input.field:focus { outline: 2px solid var(--mud-palette-primary); outline-offset: -1px; }
-  /* What comes and goes keeps its place: the message line and the edit row are always there, empty or hidden. */
-  #message { color: var(--mud-palette-error); min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The edit row is always there, hidden while nothing is edited: what comes and goes keeps its place. */
   #edit.idle { visibility: hidden; }
-  .events .mud-table th { position: sticky; top: 0; z-index: 1; }
 </style>
 </head>
 <body>
-  <div class="row">
-    <span id="title" class="mud-typography mud-typography-h6">SSH tunnels</span>
-    <span class="grow mud-typography mud-typography-body2 mud-text-secondary">Each tunnel's ssh is started again a few seconds after it ends, whatever ended it. A click on a row shows its events; again, all of them.</span>
-  </div>
-  <div id="message" class="mud-typography mud-typography-body2"></div>
-  <div class="tunnels mud-table mud-simple-table mud-table-dense mud-table-hover wslc-logs-output">
-    <div class="mud-table-container">
-      <table id="tunnels">
-        <!-- Every column one width, whatever it holds: what does not fit is cut, and whole on hover. -->
-        <colgroup><col style="width:10%"><col style="width:13%"><col style="width:13%"><col style="width:7.5rem"><col style="width:5.5rem"><col style="width:5.5rem"><col><col style="width:4.5rem"><col style="width:8.5rem"></colgroup>
-        <thead><tr><th>Tunnel</th><th>Destination</th><th>Forward (-R)</th><th>State</th><th class="n" title="In the last 24 hours / in all">Drops</th><th class="n" title="In the last 24 hours / in all">Failures</th><th>Last end</th><th>On</th><th id="add-cell" class="actions"></th></tr></thead>
-        <tbody></tbody>
-        <tfoot id="edit" class="idle"><tr>
-          <td><input id="f-name" class="field" placeholder="vps 8070" title="Its name"></td>
-          <td><input id="f-destination" class="field" placeholder="user@vps.example.com" title="The VPS's account"></td>
-          <td><input id="f-forward" class="field" placeholder="8070:127.0.0.1:8070" title="What the VPS listens on and where it goes here, as -R takes it"></td>
-          <td><input id="f-port" class="field" type="number" min="1" max="65535" value="22" title="The VPS's SSH port"></td>
-          <td colspan="3"></td>
-          <td id="f-enabled-cell"></td>
-          <td id="edit-actions" class="actions"></td>
-        </tr></tfoot>
-      </table>
+  <div class="panel">
+    <div class="panel-title">
+      <span class="mud-typography mud-typography-subtitle2">Tunnels</span>
+      <span id="note" class="grow mud-typography mud-typography-body2 mud-text-secondary"></span>
     </div>
-  </div>
-  <div class="row"><span id="events-title" class="mud-typography mud-typography-subtitle2">Events</span></div>
-  <div class="events wslc-logs-output">
-    <div class="mud-table mud-simple-table mud-table-dense">
-      <div class="mud-table-container">
-        <table id="events">
-          <colgroup><col style="width:170px"><col style="width:14%"><col style="width:90px"><col style="width:90px"><col style="width:70px"><col></colgroup>
-          <thead><tr><th>When</th><th>Tunnel</th><th>What</th><th class="n">Ran (s)</th><th class="n">Exit</th><th>Why</th></tr></thead>
-          <tbody></tbody>
-        </table>
+    <div class="tunnels wslc-logs-output">
+      <div class="mud-table mud-simple-table mud-table-dense mud-table-hover">
+        <div class="mud-table-container">
+          <table id="tunnels">
+            <!-- Every column one width, whatever it holds: what does not fit is cut, and whole on hover. -->
+            <colgroup><col style="width:10%"><col style="width:13%"><col style="width:13%"><col style="width:7.5rem"><col style="width:5.5rem"><col style="width:5.5rem"><col><col style="width:4.5rem"><col style="width:8.5rem"></colgroup>
+            <thead><tr><th>Tunnel</th><th>Destination</th><th>Forward (-R)</th><th>State</th><th class="n" title="In the last 24 hours / in all">Drops</th><th class="n" title="In the last 24 hours / in all">Failures</th><th>Last end</th><th>On</th><th id="add-cell" class="actions"></th></tr></thead>
+            <tbody></tbody>
+            <tfoot id="edit" class="idle"><tr>
+              <td><input id="f-name" class="field" placeholder="vps 8070" title="Its name"></td>
+              <td><input id="f-destination" class="field" placeholder="user@vps.example.com" title="The VPS's account"></td>
+              <td><input id="f-forward" class="field" placeholder="8070:127.0.0.1:8070" title="What the VPS listens on and where it goes here, as -R takes it"></td>
+              <td><input id="f-port" class="field" type="number" min="1" max="65535" value="22" title="The VPS's SSH port"></td>
+              <td colspan="3"></td>
+              <td id="f-enabled-cell"></td>
+              <td id="edit-actions" class="actions"></td>
+            </tr></tfoot>
+          </table>
+        </div>
       </div>
     </div>
   </div>
-<script>
+  <div class="panel">
+    <div class="panel-title"><span id="events-title" class="mud-typography mud-typography-subtitle2">Events</span></div>
+    <div class="events wslc-logs-output">
+      <div class="mud-table mud-simple-table mud-table-dense">
+        <div class="mud-table-container">
+          <table id="events">
+            <colgroup><col style="width:170px"><col style="width:14%"><col style="width:90px"><col style="width:90px"><col style="width:70px"><col></colgroup>
+            <thead><tr><th>When</th><th>Tunnel</th><th>What</th><th class="n">Ran (s)</th><th class="n">Exit</th><th>Why</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div><script>
   const api = "/api/v1/plugins/ssh-tunnels";
-  const embedded = new URLSearchParams(location.search).has("embedded");
   let state = { tunnels: [], events: [] }, picked = null, editing = null, enabledNow = true;
 
   const $ = id => document.getElementById(id);
   const text = value => value === null || value === undefined ? "" : String(value);
   const when = at => at ? new Date(at).toLocaleString() : "";
   const cell = (value, className, title) => { const td = document.createElement("td"); td.textContent = text(value); if (className) td.className = className; td.title = text(title ?? value); return td; };
+  const Note = "Each tunnel's ssh is started again a few seconds after it ends, whatever ended it. A click on a row shows its events; again, all of them.";
+  /* The tunnels' title says what went wrong, in the error's colour, in the place of its note; nothing wrong, the note. */
+  const say = wrong => { $("note").textContent = wrong || Note; $("note").title = wrong || Note; $("note").classList.toggle("wrong", !!wrong); };
   const chipColour = { up: "success", connecting: "warning", waiting: "warning", invalid: "error", off: "" };
 
   /* MudBlazor's own icons (Icons.Material.Filled), as the agent's rows draw them. */
@@ -135,8 +145,8 @@
 
   async function refresh() {
     copyTheme();
-    try { state = await call("GET", "/state"); $("message").textContent = ""; draw(); }
-    catch (error) { $("message").textContent = "The agent does not answer: " + error.message; }
+    try { state = await call("GET", "/state"); say(""); draw(); }
+    catch (error) { say("The agent does not answer: " + error.message); }
   }
 
   function chip(status) {
@@ -181,7 +191,7 @@
   }
 
   async function act(method, path, body) {
-    try { await call(method, path, body); await refresh(); } catch (error) { $("message").textContent = error.message; }
+    try { await call(method, path, body); await refresh(); } catch (error) { say(error.message); }
   }
 
   function edit(tunnel) {
@@ -192,15 +202,14 @@
     $("edit").classList.remove("idle"); $("f-name").focus();
   }
 
-  // Inside the agent its title bar says the plugin's name: not said twice.
-  if (embedded) $("title").hidden = true;
+  say("");
   $("add-cell").append(iconButton("add", "Add a tunnel", "success", () => edit(null), false, true));
   // The edit row's two verbs, as icon buttons that fit its cell: Save, filled as a list's own verb, and Cancel.
   $("edit-actions").append(
     iconButton("save", "Save", "success", async () => {
       const tunnel = { name: $("f-name").value.trim(), destination: $("f-destination").value.trim(), port: Number($("f-port").value), forward: $("f-forward").value.trim(), enabled: enabledNow };
       try { await call("PUT", `/tunnels/${encodeURIComponent(editing ?? tunnel.name)}`, tunnel); $("edit").classList.add("idle"); editing = null; await refresh(); }
-      catch (error) { $("message").textContent = error.message; }
+      catch (error) { say(error.message); }
     }, false, true),
     iconButton("cancel", "Cancel", "", () => { $("edit").classList.add("idle"); editing = null; }));
 
