@@ -24,6 +24,9 @@
       <UpgradeVersion Minimum="$(var.MsiVersion)" IncludeMinimum="no" MigrateFeatures="yes" Property="NEWERVERSIONDETECTED" />
     </Upgrade>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <!-- Every run of this installer writes its full log, however it is started,
+         to %TEMP%\MSI*.LOG: a failure is read there instead of being run again. -->
+    <Property Id="MsiLogging" Value="voicewarmupx!" />
 
     <Property Id="WSLC_AGENTURL" Value="http://127.0.0.1:8069/" Secure="yes" />
     <WixVariable Id="WixUILicenseRtf" Value="..\license.rtf" />

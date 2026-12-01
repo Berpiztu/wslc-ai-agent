@@ -33,6 +33,11 @@
       <RegistrySearch Id="InstalledAgentVersion" Root="HKCU" Key="Software\Berpiztu\wslc-agent\Agent" Name="Version" Type="raw" />
     </Property>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <!-- Every run of this installer writes its full log, however it is started
+         (a double click, the agent's own update, msiexec without /l), to
+         %TEMP%\MSI*.LOG: a failure is read there instead of being run again
+         to find out why (IAContamar, 2026-12-01: "ended prematurely" and no log). -->
+    <Property Id="MsiLogging" Value="voicewarmupx!" />
 
     <Property Id="WSLC_BINDHOST" Value="127.0.0.1" Secure="yes" />
     <Property Id="WSLC_AGENTPORT" Value="8069" Secure="yes" />
