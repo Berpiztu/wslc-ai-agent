@@ -24,8 +24,8 @@
   .grow { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The note of the tunnels' title, or what went wrong in its place, in the error's colour: one line that keeps its place. */
   #note.wrong { color: var(--mud-palette-error); }
-  /* Load JSON and Save JSON at the title's end, never squeezed by the note. */
-  #config-actions { flex: none; display: flex; }
+  /* Load JSON and Save JSON, and the events' Save log, at their title's end, never squeezed by the text. */
+  #config-actions, #events-actions { flex: none; display: flex; }
   /* Each list in the agent's logs box (.wslc-logs-output) filling its panel: its header fixed, and only its rows scroll,
      their scroll bar beside them alone. Every row is a table of its own, of one width, with the scroll bar's gutter kept
      on the header too, so the columns of header and rows stay one over the other. */
@@ -78,7 +78,8 @@
               <td><input id="f-destination" class="field" placeholder="user@vps.example.com" title="The VPS's account"></td>
               <td><input id="f-forward" class="field" placeholder="8070:127.0.0.1:8070" title="What the VPS listens on and where it goes here, as -R takes it"></td>
               <td><input id="f-port" class="field" type="number" min="1" max="65535" value="22" title="The VPS's SSH port"></td>
-              <td></td><td></td><td></td>
+              <td></td><td></td>
+              <td><input id="f-key" class="field" placeholder="~/.ssh/id_tunnel" title="The private key ssh enters with (-i), and no other; empty, ssh's own"></td>
               <td id="f-enabled-cell"></td>
               <td id="edit-actions" class="actions"></td>
             </tr></tbody>
@@ -88,7 +89,7 @@
     </div>
   </div>
   <div class="panel">
-    <div class="panel-title"><span id="events-title" class="mud-typography mud-typography-subtitle2">Events</span></div>
+    <div class="panel-title"><span id="events-title" class="grow mud-typography mud-typography-subtitle2">Events</span><span id="events-actions"></span></div>
     <div class="events wslc-logs-output">
       <div class="mud-table mud-simple-table mud-table-dense">
         <div class="mud-table-container">
@@ -179,7 +180,8 @@
     for (const [index, status] of state.tunnels.entries()) {
       const t = status.tunnel, c = status.counts, row = document.createElement("tr");
       if (picked === t.name) row.className = "wslc-row-chosen";
-      row.append(cell(index + 1, "n"), cell(t.name), cell(`${t.destination}${t.port !== 22 ? " -p " + t.port : ""}`), cell(t.forward));
+      const destination = `${t.destination}${t.port !== 22 ? " -p " + t.port : ""}`;
+      row.append(cell(index + 1, "n"), cell(t.name), cell(destination, "", t.key ? `${destination} · key ${t.key}` : destination), cell(t.forward));
       const stateCell = document.createElement("td");
       // The chip alone: when it came to that state, its next start, its ssh and how many times it was started are its tooltip.
       stateCell.append(chip(status.state));
@@ -216,7 +218,7 @@
   function edit(tunnel) {
     editing = tunnel ? tunnel.name : null;
     $("f-name").value = tunnel?.name ?? ""; $("f-destination").value = tunnel?.destination ?? "";
-    $("f-forward").value = tunnel?.forward ?? ""; $("f-port").value = tunnel?.port ?? 22;
+    $("f-forward").value = tunnel?.forward ?? ""; $("f-port").value = tunnel?.port ?? 22; $("f-key").value = tunnel?.key ?? "";
     enabledNow = tunnel?.enabled ?? true; $("f-enabled-cell").replaceChildren(toggle(enabledNow, event => { enabledNow = event.target.checked; }));
     $("edit").classList.remove("idle"); $("edit").scrollIntoView({ block: "nearest" }); $("f-name").focus();
   }
@@ -245,11 +247,16 @@
   $("config-actions").append(
     iconButton("load", "Load JSON: every tunnel replaced by a file's", "", () => $("config-file").click()),
     iconButton("store", "Save JSON: every tunnel to a file", "", saveConfig));
+  /* Save log: every event kept (not only those shown), oldest first, of the tunnel picked or of all, downloaded as a text file. */
+  $("events-actions").append(iconButton("store", "Save log: every event kept, of the tunnel picked or of all, to a file", "", () => {
+    const link = document.createElement("a");
+    link.href = `${api}/events${picked ? "?tunnel=" + encodeURIComponent(picked) : ""}`; link.click();
+  }));
   $("add-cell").append(iconButton("add", "Add a tunnel", "success", () => edit(null), false, true));
   // The edit row's two verbs, as icon buttons that fit its cell: Save, filled as a list's own verb, and Cancel.
   $("edit-actions").append(
     iconButton("save", "Save", "success", async () => {
-      const tunnel = { name: $("f-name").value.trim(), destination: $("f-destination").value.trim(), port: Number($("f-port").value), forward: $("f-forward").value.trim(), enabled: enabledNow };
+      const tunnel = { name: $("f-name").value.trim(), destination: $("f-destination").value.trim(), port: Number($("f-port").value), forward: $("f-forward").value.trim(), enabled: enabledNow, key: $("f-key").value.trim() || null };
       try { await call("PUT", `/tunnels/${encodeURIComponent(editing ?? tunnel.name)}`, tunnel); $("edit").classList.add("idle"); editing = null; await refresh(); }
       catch (error) { say(error.message); }
     }, false, true),

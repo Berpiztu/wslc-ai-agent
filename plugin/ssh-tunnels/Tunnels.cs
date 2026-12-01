@@ -6,7 +6,8 @@ namespace Berpiztu.SshTunnels;
 /// <param name="Port">The VPS's SSH port.</param>
 /// <param name="Forward">What the VPS listens on and where it goes on this machine, as <c>-R</c> takes it: <c>8070:127.0.0.1:8070</c>.</param>
 /// <param name="Enabled">Kept up; off, stopped and left down.</param>
-public sealed partial record Tunnel(string Name, string Destination, int Port, string Forward, bool Enabled)
+/// <param name="Key">The private key ssh enters with (<c>-i</c>, and no other key tried), as <c>~/.ssh/id_tunnel</c>; empty, ssh's own choice.</param>
+public sealed partial record Tunnel(string Name, string Destination, int Port, string Forward, bool Enabled, string? Key = null)
 {
     /// <summary>Why the tunnel cannot be run as it is written; null when it can. Nothing of it reaches a shell: each value is one argument of ssh.</summary>
     public string? Invalid() =>
@@ -14,7 +15,25 @@ public sealed partial record Tunnel(string Name, string Destination, int Port, s
         : !DestinationShape().IsMatch(Destination) ? "The destination is user@host, as user@vps.example.com."
         : Port is < 1 or > 65535 ? "The port is 1 to 65535."
         : !ForwardShape().IsMatch(Forward) ? "The forward is [address:]port:host:port, as 8070:127.0.0.1:8070."
+        : !string.IsNullOrWhiteSpace(Key) && !KeyShape().IsMatch(Key) ? "The key is a file's path, as ~/.ssh/id_tunnel, up to 260 characters."
         : null;
+
+    /// <summary>The key's file as ssh gets it: <c>~</c> and <c>%VARIABLES%</c> made this user's own; null when there is none.</summary>
+    public string? KeyFile()
+    {
+        if (string.IsNullOrWhiteSpace(Key))
+        {
+            return null;
+        }
+
+        var path = Environment.ExpandEnvironmentVariables(Key.Trim());
+        return path is ['~', '/' or '\\', ..]
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path[2..])
+            : path;
+    }
+
+    [GeneratedRegex(@"^[^\x00-\x1F""<>|?*]{1,260}$")]
+    private static partial Regex KeyShape();
 
     [GeneratedRegex(@"^[\w .\-]{1,40}$")]
     private static partial Regex NameShape();
