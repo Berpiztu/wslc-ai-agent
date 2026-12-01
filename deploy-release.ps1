@@ -23,11 +23,12 @@
          checks and asks whether to merge it (squash); one whose checks fail
          is reported and left alone. The branch is brought up to date again
          with what was merged, so the release carries it.
-      3. Writes the new versions: a patch, the next fourth part after the
-         last release and every local build of it (local builds and patches
-         share that counter: 1.6.1.3 built here makes the patch 1.6.1.4), or
-         -Version for both; the versionCode is the client's version as one
-         number (1.6.1.4 is 106001004).
+      3. Writes the new versions, one for the agent and the client alike: a
+         patch, the next fourth part after the last release and every local
+         build of either (local builds and patches share that counter:
+         1.6.1.3 built here makes the patch 1.6.1.4), or -Version; the
+         versionCode is the client's version as one number (1.6.1.4 is
+         106001004).
       4. Commits the two files, tags v<agent version> and pushes both.
       5. GitHub Actions sees the tag and builds the agent installer
          (-Release), the Windows client installer and the APK at exactly the
@@ -110,7 +111,11 @@ function Get-ReleaseVersions {
         if ($preview -and (ConvertTo-WslcAgentComparableVersion $agentNow) -eq (ConvertTo-WslcAgentComparableVersion (Get-OfficialVersion))) {
             throw "develop is still at $agentNow, the official release: the first preview after it takes the WSL preview's patch number, .\deploy-release.ps1 -Version x.y.N (WSL 3.0.4 makes 1.6.4). Its patches then need no -Version. Nothing was committed, merged or pushed."
         }
-        return [pscustomobject]@{ AgentNow = $agentNow; ClientNow = $clientNow; Agent = $agentNext; Client = $clientNext }
+        # One release, one number: the agent and the client both take the
+        # higher of their two next versions, so neither is ever a step behind
+        # the other (1.10.0.5 shipped with a 1.10.0.4 client).
+        $next = if ((ConvertTo-WslcAgentComparableVersion $agentNext) -ge (ConvertTo-WslcAgentComparableVersion $clientNext)) { $agentNext } else { $clientNext }
+        return [pscustomobject]@{ AgentNow = $agentNow; ClientNow = $clientNow; Agent = $next; Client = $next }
     }
 
     if ($Version.Trim() -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {

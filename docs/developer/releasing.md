@@ -9,8 +9,9 @@ last release's version with the next fourth part (`1.0.27.3`), written to
 `private\version.props`, which git does not track
 ([updating.md](../updating.md)).
 
-A release takes a version above the last one and every local build, builds
-the installers at exactly that version, and publishes them. The Android
+A release takes a version above the last one and every local build, one
+version for the agent and the client alike (the higher of their two next
+ones), builds the installers at exactly that version, and publishes them. The Android
 versionCode is the client's version as one number (`1.0.18` is `100018000`,
 `1.6.1.4` is `106001004`), so it rises with each release too.
 
@@ -98,7 +99,7 @@ it, squashed, and deletes its branch; anything else leaves it open). One
 whose checks fail is reported and left out. The branch is brought up to date
 again, so the release carries what was merged.
 
-It takes the agent and the client to the next patch ([above](#version-numbers)),
+It takes the agent and the client to the same next patch ([above](#version-numbers)),
 and the versionCode to that version as one number. To choose the version
 yourself, above the last release and every local build:
 
