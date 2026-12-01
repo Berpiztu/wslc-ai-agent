@@ -8,6 +8,7 @@ namespace Berpiztu.SshTunnels;
 /// browser that is not signed in is sent to the sign-in screen and back).</item>
 /// <item><c>GET /api/v1/plugins/ssh-tunnels/state</c>: every tunnel and the last events.</item>
 /// <item><c>GET /api/v1/plugins/ssh-tunnels/tunnels</c>: every tunnel as written, the config Save JSON downloads.</item>
+/// <item><c>GET /api/v1/plugins/ssh-tunnels/events[?tunnel=name]</c>: every event kept, oldest first, as a text file to download.</item>
 /// <item><c>PUT /api/v1/plugins/ssh-tunnels/tunnels</c>: every tunnel replaced by the body's list, the config Load JSON uploads; all of it right or nothing kept.</item>
 /// <item><c>PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: a tunnel written (body: <see cref="Tunnel"/>, its name may change it).</item>
 /// <item><c>DELETE /api/v1/plugins/ssh-tunnels/tunnels/{name}</c>: removed, its ssh ended.</item>
@@ -59,6 +60,10 @@ internal sealed class Endpoints : IStartupFilter
 
             case ["tunnels"] when HttpMethods.IsGet(method):
                 await Results.Json(store.All(), Json).ExecuteAsync(http);
+                return;
+
+            case ["events"] when HttpMethods.IsGet(method):
+                await EventsLogAsync(http);
                 return;
 
             case ["tunnels"] when HttpMethods.IsPut(method):
@@ -130,6 +135,25 @@ internal sealed class Endpoints : IStartupFilter
                 await Problem(http, StatusCodes.Status404NotFound, $"No such call: {method} {Api}/{string.Join('/', parts)}.");
                 return;
         }
+    }
+
+    /// <summary>
+    /// Every event kept, oldest first, as a text file to download: of the tunnel
+    /// <c>?tunnel=</c> names, or of all. One line an event, its fields split by tabs.
+    /// </summary>
+    private static async Task EventsLogAsync(HttpContext http)
+    {
+        var tunnel = http.Request.Query["tunnel"].FirstOrDefault();
+        tunnel = string.IsNullOrWhiteSpace(tunnel) ? null : tunnel;
+        var events = http.RequestServices.GetRequiredService<TunnelEvents>().Newest(int.MaxValue, tunnel).Reverse();
+        var lines = events.Select(happened => string.Join('\t', happened.At.ToString("yyyy-MM-dd HH:mm:ss zzz", System.Globalization.CultureInfo.InvariantCulture),
+            happened.Tunnel, happened.Kind, happened.Seconds?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            happened.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", happened.Reason ?? ""));
+        var file = $"ssh-tunnels-events{(tunnel is null ? "" : "-" + string.Concat(tunnel.Split(Path.GetInvalidFileNameChars())).Replace(' ', '-'))}-{DateTime.Now:yyyyMMdd-HHmmss}.log";
+        http.Response.Headers.ContentDisposition = new System.Net.Mime.ContentDisposition { FileName = file }.ToString();
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.ContentType = "text/plain; charset=utf-8";
+        await http.Response.WriteAsync(string.Join("\r\n", lines.Prepend("When\tTunnel\tWhat\tRan (s)\tExit\tWhy")) + "\r\n", http.RequestAborted);
     }
 
     /// <summary>Why a loaded config cannot replace the tunnels, naming the tunnel at fault; null when it can. Nothing is kept unless all of it is right.</summary>

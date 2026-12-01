@@ -21,8 +21,14 @@ public sealed class OwnProcesses(ILogger<OwnProcesses> log)
 
     private sealed record Started(int Id, DateTime At);
 
+    /// <summary>An ssh just started: put in the job that ends it with the agent (<see cref="SshJob"/>), and recorded.</summary>
     public void Add(Process ssh)
     {
+        if (SshJob.Hold(ssh) is var refused and not 0)
+        {
+            log.LogWarning("ssh {Id} could not be tied to the agent (Windows error {Error}): if the agent is killed, it is ended at the plugin's next start", ssh.Id, refused);
+        }
+
         lock (_gate)
         {
             Save([.. Load().Where(kept => kept.Id != ssh.Id), new Started(ssh.Id, ssh.StartTime)]);

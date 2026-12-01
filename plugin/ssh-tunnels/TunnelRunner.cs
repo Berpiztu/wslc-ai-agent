@@ -141,7 +141,8 @@ internal sealed partial class TunnelRunner : IAsyncDisposable
     /// ssh with no shell between: each value is one argument. <c>BatchMode</c>, so
     /// it never waits on a prompt; <c>ExitOnForwardFailure</c>, so a port the VPS
     /// could not take ends it; the keep-alives, so a dead line ends it in a
-    /// minute and a half; <c>-v</c>, for the line that says it is up.
+    /// minute and a half; <c>-v</c>, for the line that says it is up. A tunnel
+    /// with a key enters with that key alone (<c>-i</c>, <c>IdentitiesOnly</c>).
     /// </summary>
     private static ProcessStartInfo Start(Tunnel tunnel)
     {
@@ -153,12 +154,13 @@ internal sealed partial class TunnelRunner : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        var key = tunnel.KeyFile() is { } file ? new[] { "-i", file, "-o", "IdentitiesOnly=yes" } : [];
         foreach (var argument in new[]
         {
             "-v", "-N", "-R", tunnel.Forward, "-p", tunnel.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
-            "-o", "ConnectTimeout=15", tunnel.Destination,
-        })
+            "-o", "ConnectTimeout=15",
+        }.Concat(key).Append(tunnel.Destination))
         {
             start.ArgumentList.Add(argument);
         }

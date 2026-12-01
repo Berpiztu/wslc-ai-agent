@@ -33,7 +33,9 @@ is loaded at once; **Open** on its row opens its page, `/plugins/ssh-tunnels`.
   with its reason. Restart, On/Off, Edit and remove on its row.
 - **Events**: every start, up, drop, failure and stop, the newest first, with how
   long that `ssh` ran, its exit code and why it ended. A click on a tunnel's row
-  shows its own; again, all.
+  shows its own; again, all. **Save log**, at the end of its title, downloads
+  every event kept (not only those shown), oldest first, of the tunnel picked
+  or of all, as a text file.
 - **Load JSON** and **Save JSON**, at the end of the tunnels' title: Save
   downloads every tunnel as written, `ssh-tunnels.json`; Load puts such a file in
   place of every tunnel, after asking, and keeps nothing of it unless every
@@ -44,8 +46,18 @@ is loaded at once; **Open** on its row opens its page, `/plugins/ssh-tunnels`.
 
 ```
 ssh -v -N -R <forward> -p <port> -o BatchMode=yes -o ExitOnForwardFailure=yes
-    -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=15 <destination>
+    -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=15
+    [-i <key> -o IdentitiesOnly=yes] <destination>
 ```
+
+A tunnel's **key** (optional, as `~/.ssh/id_tunnel`) is the private key it
+enters with, and no other is tried; `~` and `%VARIABLES%` are this user's.
+Empty, ssh chooses as it does by itself.
+
+**No ssh outlives the agent.** Switched off, removed, the plugin unloaded or
+the agent stopped: each tunnel ends its own ssh. The agent killed or crashed:
+every ssh is in a Windows job that ends it with the agent's process; one that
+could not be put there is ended at the plugin's next start.
 
 Each value is one argument of `ssh`, never a shell. It is **up** once the VPS took
 the forward (`remote forward success`). When it ends it waits 5 seconds and starts
@@ -64,5 +76,6 @@ the agent. Every event is also a line of the agent's log, under
 
 Behind the agent's login: `GET /api/v1/plugins/ssh-tunnels/state`,
 `GET …/tunnels` (every tunnel), `PUT …/tunnels` (every tunnel replaced by the
-body's list), `PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}` (body `{ name, destination, port,
-forward, enabled }`), `DELETE …/tunnels/{name}`, `POST …/tunnels/{name}/restart`.
+body's list), `GET …/events[?tunnel=name]` (every event kept, as a text file),
+`PUT /api/v1/plugins/ssh-tunnels/tunnels/{name}` (body `{ name, destination, port,
+forward, enabled, key }`), `DELETE …/tunnels/{name}`, `POST …/tunnels/{name}/restart`.
