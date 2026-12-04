@@ -36,7 +36,7 @@ internal static class AgentAddress
 
     private static string? FromCommandLine()
     {
-#if IOS
+#if IOS || MACCATALYST
         // .NET's own list is without what the app was launched with there.
         var args = Foundation.NSProcessInfo.ProcessInfo.Arguments;
 #else

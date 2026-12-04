@@ -12,10 +12,15 @@
     (the default); from any other Mac, pass this PC's LAN address.
     The Mac needs Xcode with an iOS simulator, and the .NET SDK of global.json
     with the maui-ios workload that goes with that Xcode.
+    -MacApp builds the Mac app (Mac Catalyst) instead and opens it on the Mac's
+    desktop; it needs the maui-maccatalyst workload there. Visual Studio on
+    Windows builds that target but cannot start it.
     -Mac and -Key come from WSLC_AGENT_MAC and WSLC_AGENT_MAC_KEY, which
     private\env.psd1 can hold.
 .EXAMPLE
     .\debug-ios.ps1
+.EXAMPLE
+    .\debug-ios.ps1 -MacApp -AgentUrl http://10.0.2.2:8069/
 .EXAMPLE
     .\debug-ios.ps1 -Mac ssh://me@192.168.1.20 -Simulator "iPhone 17" -AgentUrl http://192.168.1.10:8020/
 #>
@@ -27,6 +32,8 @@ param(
     [string]$Key,
     [string]$Simulator,
     [string]$AgentUrl = "http://10.0.2.2:8020/",
+    # The Mac app on the Mac's desktop, not the iOS one on a simulator.
+    [switch]$MacApp,
     [switch]$NoBuild,
     [switch]$Quiet
 )
@@ -86,6 +93,7 @@ function Get-Simulators {
     }
 }
 
+if (-not $MacApp) {
 # Quoted for a list of one; the Mac answers udid|name|state.
 $simulators = @(Get-Simulators)
 if ($simulators.Count -eq 0) { throw "No iOS simulator on the Mac: install one in Xcode, Settings, Components." }
@@ -107,6 +115,7 @@ if ($Simulator) {
 }
 Write-Host "Target simulator: $($target.Name) ($($target.Id))" -ForegroundColor DarkGray
 Invoke-MacStep @("boot", $target.Id)
+}
 
 if (-not $NoBuild) {
     Write-Host "Copying the sources to the Mac..." -ForegroundColor Cyan
@@ -123,10 +132,20 @@ if (-not $NoBuild) {
     if ($code -ne 0) { throw "Copying to the Mac failed with exit code $code" }
     Invoke-MacStep @("prune")
 
-    Write-Host "Building WSLC AI Client for iOS (Debug, simulator)..." -ForegroundColor Cyan
-    Invoke-MacStep (@("build") + @(Get-WslcAgentDotnetOutput))
+    if ($MacApp) {
+        Write-Host "Building WSLC AI Client for the Mac (Debug, Mac Catalyst)..." -ForegroundColor Cyan
+        Invoke-MacStep (@("build-mac") + @(Get-WslcAgentDotnetOutput))
+    } else {
+        Write-Host "Building WSLC AI Client for iOS (Debug, simulator)..." -ForegroundColor Cyan
+        Invoke-MacStep (@("build") + @(Get-WslcAgentDotnetOutput))
+    }
 }
 
+if ($MacApp) {
+    Write-Host "Opening the Mac app with agent $AgentUrl" -ForegroundColor Green
+    Invoke-MacStep @("run-mac", $AgentUrl)
+    return
+}
 Write-Host "Launching on $($target.Name) with agent $AgentUrl" -ForegroundColor Green
 Invoke-MacStep @("run", $target.Id, $AgentUrl)
 Write-Host "Logs, on the Mac: xcrun simctl spawn $($target.Id) log stream --predicate 'process == `"wslc-ai-client`"'" -ForegroundColor DarkGray

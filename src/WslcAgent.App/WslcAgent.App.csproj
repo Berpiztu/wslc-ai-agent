@@ -17,10 +17,14 @@
          (an IDE there, debug-ios.ps1); on Windows it is added only when WSLC_AGENT_IOS is true in
          the environment, for Visual Studio's Pair to Mac: CI and the packaging scripts never set it. -->
     <WslcAgentIosTarget>net10.0-ios26.0</WslcAgentIosTarget>
+    <!-- The Mac app (Mac Catalyst), with the same SDK version: on a Mac, and on Windows with
+         WSLC_AGENT_IOS, like iOS. -->
+    <WslcAgentMacTarget>net10.0-maccatalyst26.0</WslcAgentMacTarget>
     <WslcAgentIosOnly Condition="'$(WslcAgentIosOnly)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">true</WslcAgentIosOnly>
     <TargetFrameworks Condition="'$(WslcAgentIosOnly)' == 'true'">$(WslcAgentIosTarget)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WslcAgentIosOnly)' == 'true' And $([MSBuild]::IsOSPlatform('OSX'))">$(TargetFrameworks);$(WslcAgentMacTarget)</TargetFrameworks>
     <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true' And '$(WslcAgentIosOnly)' != 'true'">net10.0-android;net10.0-windows10.0.19041.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true' And '$(WslcAgentIosOnly)' != 'true' And '$(WSLC_AGENT_IOS)' == 'true'">$(TargetFrameworks);$(WslcAgentIosTarget)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true' And '$(WslcAgentIosOnly)' != 'true' And '$(WSLC_AGENT_IOS)' == 'true'">$(TargetFrameworks);$(WslcAgentIosTarget);$(WslcAgentMacTarget)</TargetFrameworks>
 
     <OutputType>Exe</OutputType>
     <AssemblyName>wslc-ai-client</AssemblyName>
@@ -65,9 +69,11 @@
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
     <!-- Visual Studio on Windows builds iOS with the newest iOS tooling installed there (27.1), which
          stops on any Xcode but its own (E0191); the Mac stays on Xcode 26. -->
-    <ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">false</ValidateXcodeVersion>
+    <ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' Or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">false</ValidateXcodeVersion>
+    <CodesignEntitlements Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">Platforms\MacCatalyst\Entitlements.plist</CodesignEntitlements>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
   </PropertyGroup>

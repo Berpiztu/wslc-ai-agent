@@ -154,6 +154,23 @@ Click it there to change simulator; the choice is remembered.
 The simulator opens on the Mac's screen. To see it on Windows:
 [`view-ios.ps1`](../../README.md).
 
+## The Mac app
+
+The same client builds as a Mac app with Mac Catalyst
+(`net10.0-maccatalyst26.0`, `WslcAgentMacTarget`), a target on a Mac and on
+Windows with `WSLC_AGENT_IOS`. Visual Studio on Windows builds it but cannot
+start it; build it on the Mac and open it there:
+
+```powershell
+.\debug-ios.ps1 -MacApp -AgentUrl http://10.0.2.2:8069/
+```
+
+The Mac needs the `maui-maccatalyst` workload beside `maui-ios`. The app is
+`WSLC AI Client.app`, in
+`~/wslc-agent-ios/src/WslcAgent.App/bin/Debug/net10.0-maccatalyst26.0/maccatalyst-x64`
+on the Mac; an alias of it on the desktop opens it again. `-NoBuild` opens the
+one already built.
+
 ## The agent the client talks to
 
 Started from VS Code, the client gets no `--agent-url`: it uses the agent saved

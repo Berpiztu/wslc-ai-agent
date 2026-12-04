@@ -5,12 +5,19 @@
 #   prune              removes the copied sources that no longer exist on the PC
 #   build <dotnet...>  builds the client for this Mac's simulator
 #   run <udid> <url>   installs the client and launches it on an agent
+#   build-mac <dotnet...>  builds the Mac app (Mac Catalyst)
+#   run-mac <url>      opens the Mac app on this Mac's desktop, on an agent
 root="$HOME/wslc-agent-ios"
 project="src/WslcAgent.App/WslcAgent.App.csproj"
 bundle="ai.berpiztu.wslcaiagent"
 framework="net10.0-ios26.0"   # WslcAgentIosTarget in the client's csproj
-case "$(uname -m)" in arm64) rid=iossimulator-arm64 ;; *) rid=iossimulator-x64 ;; esac
+macframework="net10.0-maccatalyst26.0"   # WslcAgentMacTarget
+case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=x64 ;; esac
+rid="iossimulator-$arch"
+macrid="maccatalyst-$arch"
 app="$root/src/WslcAgent.App/bin/Debug/$framework/$rid/wslc-ai-client.app"
+# The Mac app is named after the client's ApplicationTitle, not its assembly.
+macdir="$root/src/WslcAgent.App/bin/Debug/$macframework/$macrid"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 find_dotnet() {
@@ -46,17 +53,26 @@ prune)
         rm -- "$gone"
     done
     ;;
-build)
+build | build-mac)
     find_dotnet
     cd "$root" || exit 1
     # MAUI's icon generator caches under obj/**/resizetizer and misses metadata changes.
     find src/WslcAgent.App/obj -type d -name resizetizer -prune -exec rm -rf {} + 2>/dev/null
-    dotnet build "$project" -c Debug -f "$framework" -p:WslcAgentIosOnly=true -p:RuntimeIdentifier="$rid" -nologo "$@" </dev/null
+    if [ "$step" = build-mac ]; then f="$macframework"; r="$macrid"; else f="$framework"; r="$rid"; fi
+    dotnet build "$project" -c Debug -f "$f" -p:WslcAgentIosOnly=true -p:RuntimeIdentifier="$r" -nologo "$@" </dev/null
     ;;
 run)
     [ -d "$app" ] || { echo "Not built yet: $app" >&2; exit 1; }
     xcrun simctl terminate "$1" "$bundle" 2>/dev/null
     xcrun simctl install "$1" "$app" && xcrun simctl launch "$1" "$bundle" --agent-url "$2"
+    ;;
+run-mac)
+    macapp=$(ls -d "$macdir"/*.app 2>/dev/null | head -1)
+    [ -n "$macapp" ] || { echo "Not built yet: no app in $macdir" >&2; exit 1; }
+    # The one already open, by its process id: a new build only shows in a new process.
+    for pid in $(pgrep -f "$macapp/Contents/MacOS/"); do kill "$pid"; done
+    sleep 1
+    open -n "$macapp" --args --agent-url "$1"
     ;;
 *)
     echo "Unknown step: $step" >&2
