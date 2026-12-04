@@ -11,7 +11,16 @@
          TargetFrameworks on the command line is not an option because it is a
          global property and would also hit the net10.0 project references. -->
     <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' == 'true'">net10.0-windows10.0.19041.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true'">net10.0-android;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- iOS. Its SDK version is pinned to 26.0: an Intel Mac stays on Xcode 26, while the iOS
+         workload's own default asks for Xcode 27, and 26.0 is the one both the Windows workload
+         (27.1, for Pair to Mac) and the Mac's (26.5) build. On a Mac it is the only target
+         (an IDE there, debug-ios.ps1); on Windows it is added only when WSLC_AGENT_IOS is true in
+         the environment, for Visual Studio's Pair to Mac: CI and the packaging scripts never set it. -->
+    <WslcAgentIosTarget>net10.0-ios26.0</WslcAgentIosTarget>
+    <WslcAgentIosOnly Condition="'$(WslcAgentIosOnly)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">true</WslcAgentIosOnly>
+    <TargetFrameworks Condition="'$(WslcAgentIosOnly)' == 'true'">$(WslcAgentIosTarget)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true' And '$(WslcAgentIosOnly)' != 'true'">net10.0-android;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WslcAgentWindowsOnly)' != 'true' And '$(WslcAgentIosOnly)' != 'true' And '$(WSLC_AGENT_IOS)' == 'true'">$(TargetFrameworks);$(WslcAgentIosTarget)</TargetFrameworks>
 
     <OutputType>Exe</OutputType>
     <AssemblyName>wslc-ai-client</AssemblyName>
@@ -40,6 +49,9 @@
     <Version>$(ApplicationDisplayVersion)</Version>
     <FileVersion>$(ApplicationDisplayVersion)</FileVersion>
     <InformationalVersion>$(ApplicationDisplayVersion)</InformationalVersion>
+    <!-- One package version for every target: the per-platform display versions below differ, and
+         Visual Studio refuses a project whose PackageVersion differs between its targets. -->
+    <PackageVersion>$(ApplicationDisplayVersion)</PackageVersion>
     <!-- Windows: the EXE keeps the whole version above (its ProductVersion is
          what the client and the agent compare), and the app manifest MAUI
          writes takes it split as it wants it, three parts and a number up to
@@ -52,6 +64,10 @@
     <WindowsPackageType>None</WindowsPackageType>
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <!-- Visual Studio on Windows builds iOS with the newest iOS tooling installed there (27.1), which
+         stops on any Xcode but its own (E0191); the Mac stays on Xcode 26. -->
+    <ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">false</ValidateXcodeVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
   </PropertyGroup>

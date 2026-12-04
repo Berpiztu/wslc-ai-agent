@@ -36,7 +36,12 @@ internal static class AgentAddress
 
     private static string? FromCommandLine()
     {
+#if IOS
+        // .NET's own list is without what the app was launched with there.
+        var args = Foundation.NSProcessInfo.ProcessInfo.Arguments;
+#else
         var args = Environment.GetCommandLineArgs();
+#endif
         for (var i = 0; i < args.Length - 1; i++)
         {
             if (string.Equals(args[i], CommandLineOption, StringComparison.OrdinalIgnoreCase) && IsAbsolute(args[i + 1]))

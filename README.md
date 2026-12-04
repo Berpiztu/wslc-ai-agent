@@ -599,6 +599,8 @@ All scripts live in the repository root and work from any current directory.
 | `debug-client.ps1` | Debug build of the Windows client and launch it against `-AgentUrl` (default the local agent). |
 | `debug-android.ps1` | Debug build of the Android client, deploy to an emulator or phone and launch it against `-AgentUrl` (default `http://10.0.2.2:8070/`, the host as seen from the emulator). |
 | `debug-phone.ps1` | `debug-android.ps1` aimed at the phone on the USB cable: built for its architecture, and launched against the PC's agent through the cable. |
+| `debug-ios.ps1` | Debug build of the iOS client on a Mac over SSH (`-Mac`), deploy to a simulator there and launch it against `-AgentUrl`. |
+| `view-ios.ps1` | The Mac's iOS simulator seen and used from this PC, in the browser, through an SSH tunnel. |
 | `build-agent-installer.ps1` | `dist\wslc-ai-agent.msi`: self-contained agent with the UI inside. |
 | `build-client-installer.ps1` | `dist\wslc-ai-client.msi`: the Windows client. |
 | `build-client-apk.ps1` | `dist\wslc-ai-client.apk`, arm64-v8a, signed. `build-client-apk-full.ps1` bundles every ABI. |

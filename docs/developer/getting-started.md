@@ -187,6 +187,28 @@ Or on a phone attached by USB, with USB debugging on:
 in Android Studio's Device Manager first). From the emulator, the PC is
 `10.0.2.2`, which is the default agent address it passes.
 
+The iOS client on a simulator of a Mac, which the script reaches over SSH:
+
+```powershell
+.\debug-ios.ps1 -Mac ssh://user@host -AgentUrl http://your-pc:8020/
+```
+
+The Mac needs Xcode with an iOS simulator, the .NET SDK that `global.json`
+names and the `maui-ios` workload that goes with that Xcode, Remote Login on,
+and your SSH key in its `authorized_keys`. `WSLC_AGENT_MAC` and
+`WSLC_AGENT_MAC_KEY` in `private\env.psd1` spare the parameters
+([private-files.md](private-files.md#settings-envpsd1)). Not on iOS: pushed
+notifications, saving and picking files, and self-update.
+
+To debug it from VS Code on Windows (breakpoints, stepping), connected to the Mac:
+[ios-debugging.md](ios-debugging.md).
+
+The simulator, seen and used from the PC (the Mac needs Node 20 or later):
+
+```powershell
+.\view-ios.ps1
+```
+
 ## 9. Build the installers (optional)
 
 The agent, `dist\wslc-ai-agent.msi`:

@@ -19,4 +19,9 @@
     # The Firebase service account key the agent installer carries.
     # Default: private\firebase-service-account.json.
     WSLC_AGENT_PUSH_KEY         = ''
+
+    # The Mac that builds the iOS client (debug-ios.ps1), as ssh://user@host:port,
+    # and the private key that signs in to it. Default: ssh's own keys.
+    WSLC_AGENT_MAC              = ''
+    WSLC_AGENT_MAC_KEY          = ''
 }
