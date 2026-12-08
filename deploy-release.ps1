@@ -279,9 +279,9 @@ if ($LASTEXITCODE -ne 0) { throw "git push failed with exit code $LASTEXITCODE" 
 git push origin $tag
 if ($LASTEXITCODE -ne 0) { throw "git push of $tag failed with exit code $LASTEXITCODE" }
 
-# The release's list of libraries goes to security-watch from here: GitHub
-# Actions only asks.
-Send-SecurityWatchInventory -Ref ([pscustomobject]@{ Name = $tag; Type = "release" })
+# No list of the tag is sent to security-watch: it would be main's or
+# develop's as the build sent it, which this release was checked against
+# before anything was committed (Test-SecurityWatch -Release above).
 
 if (-not $Local) {
     $repository = (gh repo view --json nameWithOwner --jq .nameWithOwner 2>$null)

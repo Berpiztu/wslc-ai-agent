@@ -50,7 +50,7 @@ release must be the list security-watch checked. The list this checkout
 builds is compared with the one security-watch holds; one the build sent
 and security-watch has not answered yet is waited for (three minutes at
 most), and no list at all stops the release: **build first, then
-release**.
+release**. Once tagged it sends nothing: that list was the one just checked.
 
 ## After a build
 
@@ -61,7 +61,7 @@ client without its workloads), the pinned lines of every tracked
 requirements file, the .NET SDK of `global.json`, and the images of every
 Dockerfile and Compose file. It sends it only when it differs from the
 list security-watch already has (`inventories/wslc-ai-agent/<ref>.json`),
-and only for `main`, `develop` and release tags, as an **issue** in
+and only for `main` and `develop`, as an **issue** in
 security-watch titled `inventory: wslc-ai-agent@<ref>`, the list in a
 ```json block. security-watch takes it in, checks it, answers the issue
 with the result and closes it, in under a minute. The build waits for that
@@ -81,7 +81,8 @@ watcher.
 - On a machine where `gh` is not signed in, the build says the list was not
   sent, and goes on.
 - **GitHub Actions only asks.** The lists of `main` and `develop` come from
-  the builds made on a machine; `deploy-release.ps1` sends each release's
-  list when it tags it.
+  the builds made on a machine. A release sends no list of its tag: it would
+  be its branch's, which `deploy-release.ps1` checked before tagging it, so a
+  release's build on GitHub finds no list of the tag and builds on.
 
 Asking needs no sign-in at all: the status is public.

@@ -92,8 +92,9 @@ jobs:
           "WSLC_AGENT_KEYSTORE_PASS=$env:KEYSTORE_PASS" >> $env:GITHUB_ENV
           "WSLC_AGENT_GOOGLE_SERVICES=$(Join-Path $folder 'google-services.json')" >> $env:GITHUB_ENV
 
-      # Each build asks security-watch first; deploy-release.ps1 sent the
-      # release's list of libraries when it tagged it.
+      # Each build asks security-watch first, of the tag, which has no list of
+      # its own: deploy-release.ps1 sends none, the release having been
+      # checked against its branch's list before it was tagged.
       - name: Build the installers
         if: steps.tag.outputs.local != 'true'
         run: |
