@@ -579,7 +579,10 @@ The Home page is a dashboard designed by each user, not a fixed screen.
   for a number of minutes, and back under it; a container stopping
   unexpectedly, not restarting, or failing its health check (wslc 3.0.2 on)
   and healthy again; a session going down; jobs finished or failed; the
-  agent's own updates.
+  agent's own updates; the agent's own memory past a limit (1 GB by default).
+- **The agent starts itself again** when its memory stays past that limit (5
+  of the last 15 minutes by default), once the file transfers and backups
+  under way have ended, and says so.
 - **One phone, several agents**: each push says which agent it comes from,
   and a tap on another agent's opens the app on that agent.
 - **Delivered** as Windows notifications by the tray and the Windows app, and

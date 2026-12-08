@@ -1,12 +1,12 @@
 @* One reading of Settings › Notifications: ticked,
-   it notifies past its percent once it has stayed there its minutes. The two
+   it notifies past its amount (a percent, or megabytes) once it has stayed there its minutes. The two
    numbers under the box, side by side, at every width. *@
 
 <SquareCheckBox Value="Value.On" ValueChanged="@(on => ValueChanged.InvokeAsync(Value with { On = on }))" Label="@Label" title="@Hint" />
 <MudStack Row="true" Spacing="2" Class="mb-2">
-    <MudTextField T="int" Value="Value.Percent" ValueChanged="@(percent => ValueChanged.InvokeAsync(Value with { Percent = Math.Clamp(percent, 1, 100) }))"
-                  Label="Past (%)" Immediate="true" Variant="Variant.Filled" Margin="Margin.Dense" Disabled="!Value.On"
-                  HelperTextOnFocus="true" HelperText="Example: 90 — above this percent it counts" />
+    <MudTextField T="int" Value="Value.Percent" ValueChanged="@(amount => ValueChanged.InvokeAsync(Value with { Percent = Math.Clamp(amount, 1, Max) }))"
+                  Label="@($"Past ({Unit})")" Immediate="true" Variant="Variant.Filled" Margin="Margin.Dense" Disabled="!Value.On"
+                  HelperTextOnFocus="true" HelperText="@($"Example: {Example} — above this it counts")" />
     <MudTextField T="int" Value="Value.Minutes" ValueChanged="@(minutes => ValueChanged.InvokeAsync(Value with { Minutes = Math.Max(minutes, 0) }))"
                   Label="For (minutes)" Immediate="true" Variant="Variant.Filled" Margin="Margin.Dense" Disabled="!Value.On"
                   HelperTextOnFocus="true" HelperText="Example: 5 — how long it has to stay there; 0 notifies at once" />
@@ -22,4 +22,13 @@
 
     /// <summary>What it reads, as the tooltip says it.</summary>
     [Parameter] public string Hint { get; set; } = "";
+
+    /// <summary>The unit of the amount, as its field names it. Its value is kept in <see cref="NotificationThreshold.Percent"/> whatever the unit.</summary>
+    [Parameter] public string Unit { get; set; } = "%";
+
+    /// <summary>The highest amount the field takes.</summary>
+    [Parameter] public int Max { get; set; } = 100;
+
+    /// <summary>An amount its field's help gives as an example.</summary>
+    [Parameter] public int Example { get; set; } = 90;
 }

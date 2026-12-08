@@ -1,8 +1,6 @@
 using WslcAgent.ApiClient.Contracts;
 using WslcAgent.Mcp;
 using WslcAgent.Server.ClientPackages;
-using WslcAgent.Server.Backups;
-using WslcAgent.Server.Containers;
 using WslcAgent.Server.Notifications;
 using WslcAgent.Server.Wslc;
 
@@ -30,8 +28,7 @@ public sealed class AgentUpdater(
     AgentUpdateSettingsStore settings,
     PackageFolders folders,
     IAgentInfo info,
-    ContainerTransfers transfers,
-    IEnumerable<BackupService> backups,
+    AgentWork work,
     WslcEvents events,
     AgentUpdateLauncher launcher,
     Notifier notifier,
@@ -337,7 +334,7 @@ public sealed class AgentUpdater(
 
     private void Wake() => _wake.Release();
 
-    private int InFlight => transfers.InFlight + backups.Sum(kind => kind.InFlight);
+    private int InFlight => work.InFlight;
 
     private bool IsNewer(string version) => ClientPackageInfo.CompareDisplayVersion(version, info.Version) > 0;
 

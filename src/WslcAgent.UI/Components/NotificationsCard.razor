@@ -29,6 +29,21 @@
                                   ValueChanged="@(threshold => _edited = _edited with { ContainerMemory = threshold })" />
         <NotificationThresholdRow Label="Container CPU" Hint="Any container's CPU: working hard is usually its job" Value="_edited.ContainerCpu"
                                   ValueChanged="@(threshold => _edited = _edited with { ContainerCpu = threshold })" />
+        <NotificationThresholdRow Label="Agent memory" Hint="The agent's own memory: some hundreds of MB is the agent at work, gigabytes that stay are something wrong"
+                                  Unit="MB" Max="AgentMemoryMaxMegabytes" Example="1024"
+                                  Value="@(new NotificationThreshold(AgentMemory.On, AgentMemory.Megabytes, AgentMemory.Minutes))"
+                                  ValueChanged="@(threshold => SetAgentMemory(AgentMemory with { On = threshold.On, Megabytes = threshold.Percent, Minutes = threshold.Minutes }))" />
+        <SquareCheckBox Value="AgentMemory.Restart" ValueChanged="@(on => SetAgentMemory(AgentMemory with { Restart = on }))"
+                        Label="Restart the agent when its memory stays past it"
+                        title="Once a minute the agent looks whether its memory is past the MB above; past in so many of the last minutes, it starts itself again, after the file transfers and backups under way have ended, and says so" />
+        <MudStack Row="true" Spacing="2" Class="mb-2">
+            <MudTextField T="int" Value="AgentMemory.RestartPast" ValueChanged="@(past => SetAgentMemory(AgentMemory with { RestartPast = Math.Clamp(past, 1, AgentMemory.RestartWithin) }))"
+                          Label="Past in (minutes)" Immediate="true" Variant="Variant.Filled" Margin="Margin.Dense" Disabled="!AgentMemory.Restart"
+                          HelperTextOnFocus="true" HelperText="Example: 5 — minutes its memory was past the limit" />
+            <MudTextField T="int" Value="AgentMemory.RestartWithin" ValueChanged="@(within => SetAgentMemory(AgentMemory with { RestartWithin = Math.Clamp(within, 1, AgentMemoryMaxWindowMinutes), RestartPast = Math.Min(AgentMemory.RestartPast, Math.Max(within, 1)) }))"
+                          Label="Of the last (minutes)" Immediate="true" Variant="Variant.Filled" Margin="Margin.Dense" Disabled="!AgentMemory.Restart"
+                          HelperTextOnFocus="true" HelperText="Example: 15 — the minutes looked at" />
+        </MudStack>
         <SquareCheckBox Value="_edited.Recovered" ValueChanged="@(on => _edited = _edited with { Recovered = on })"
                         Label="Back under the threshold" title="A reading that notified says so again when it is back under its threshold, and an unhealthy container when it is healthy again" />
 
@@ -113,7 +128,18 @@
     private NotificationDevices? _devices;
     private bool _busy;
 
+    /// <summary>The highest limit the agent's memory takes, in MB: 64 GB.</summary>
+    private const int AgentMemoryMaxMegabytes = 65536;
+
+    /// <summary>The most minutes its restart looks back on: a day.</summary>
+    private const int AgentMemoryMaxWindowMinutes = 1440;
+
     private bool Changed => _edited is not null && _edited != _saved;
+
+    /// <summary>The agent's memory as edited, the default when the settings saved have none.</summary>
+    private AgentMemoryWatch AgentMemory => _edited!.AgentMemoryOrDefault();
+
+    private void SetAgentMemory(AgentMemoryWatch watch) => _edited = _edited! with { AgentMemory = watch };
 
     protected override async Task OnInitializedAsync()
     {

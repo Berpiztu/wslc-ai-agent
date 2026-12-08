@@ -54,6 +54,7 @@ public static class NotificationKind
     public const string UpdateAnnounced = "update-announced";
     public const string UpdateCancelled = "update-cancelled";
     public const string SessionLost = "session-lost";
+    public const string AgentMemory = "agent-memory";
 }
 
 /// <summary>How a notification is shown.</summary>
@@ -156,6 +157,16 @@ public static class NotificationData
 public sealed record NotificationThreshold(bool On, int Percent, int Minutes);
 
 /// <summary>
+/// The agent's own memory, watched: it notifies past <paramref name="Megabytes"/>
+/// for <paramref name="Minutes"/> minutes (0: at once), and with
+/// <paramref name="Restart"/> the agent starts itself again when its memory was
+/// past them in <paramref name="RestartPast"/> of the last
+/// <paramref name="RestartWithin"/> minutes, read once a minute, after the file
+/// transfers and backups under way have ended.
+/// </summary>
+public sealed record AgentMemoryWatch(bool On, int Megabytes, int Minutes, bool Restart, int RestartPast, int RestartWithin);
+
+/// <summary>
 /// Settings › Notifications (<c>GET</c> and <c>PUT /api/v1/notifications/settings</c>):
 /// what the agent notifies, the same for every client. The defaults:
 /// on, what needs someone to act; off, what only
@@ -177,6 +188,7 @@ public sealed record NotificationThreshold(bool On, int Percent, int Minutes);
 /// <param name="UpdateAnnounced">The agent is about to update itself, with a minute to cancel it from the notification: on unless switched off, a settings file saved before it existed included.</param>
 /// <param name="UpdateCancelled">An announced update was cancelled, from any client.</param>
 /// <param name="ContainerUnhealthy">A container's health check fails (wslc 3.0.2 on): on unless switched off, a settings file saved before it existed included.</param>
+/// <param name="AgentMemory">The agent's own memory (its working set), past a size, and the agent started again when it stays there: one that keeps growing has something wrong; null in a settings file saved before it existed, which then watches with <see cref="DefaultAgentMemory"/>.</param>
 public sealed record NotificationSettings(
     NotificationThreshold HostDisk,
     NotificationThreshold HostMemory,
@@ -193,8 +205,17 @@ public sealed record NotificationSettings(
     bool Recovered,
     bool UpdateAnnounced = true,
     bool UpdateCancelled = true,
-    bool ContainerUnhealthy = true)
+    bool ContainerUnhealthy = true,
+    AgentMemoryWatch? AgentMemory = null)
 {
+    /// <summary>
+    /// On, past 1 GB for 5 minutes, and started again when past it in 5 of the
+    /// last 15 minutes: some hundreds of megabytes is the agent at work, a build
+    /// or a transfer may take more for a moment, and gigabytes that stay are
+    /// something wrong (the Logs page read every file whole and held nine).
+    /// </summary>
+    public static readonly AgentMemoryWatch DefaultAgentMemory = new(true, 1024, 5, true, 5, 15);
+
     // Every reading at once, 0 minutes, while notifications are being tried;
     // the minutes come back once they are.
     public static readonly NotificationSettings Defaults = new(
@@ -210,7 +231,11 @@ public sealed record NotificationSettings(
         UpdateFailed: true,
         UpdateInstalled: false,
         SessionLost: true,
-        Recovered: false);
+        Recovered: false,
+        AgentMemory: DefaultAgentMemory);
+
+    /// <summary>The agent's memory as watched: what was saved, or the default when nothing was.</summary>
+    public AgentMemoryWatch AgentMemoryOrDefault() => AgentMemory ?? DefaultAgentMemory;
 
     /// <summary>Whether a notification of this kind is on.</summary>
     public bool Allows(string kind) => kind switch
@@ -230,6 +255,7 @@ public sealed record NotificationSettings(
         NotificationKind.UpdateAnnounced => UpdateAnnounced,
         NotificationKind.UpdateCancelled => UpdateCancelled,
         NotificationKind.SessionLost => SessionLost,
+        NotificationKind.AgentMemory => AgentMemoryOrDefault().On,
         _ => false,
     };
 }

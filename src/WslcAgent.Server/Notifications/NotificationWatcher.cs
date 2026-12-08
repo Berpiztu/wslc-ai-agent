@@ -1,6 +1,8 @@
+using System.Globalization;
 using WslcAgent.ApiClient;
 using WslcAgent.ApiClient.Contracts;
 using WslcAgent.Mcp;
+using WslcAgent.Server.Updates;
 using WslcAgent.Server.Wslc;
 
 namespace WslcAgent.Server.Notifications;
@@ -8,7 +10,7 @@ namespace WslcAgent.Server.Notifications;
 /// <summary>
 /// The readings Settings › Notifications watches,
 /// read by the agent itself on its own beat, whether a client is open or not:
-/// the drive always, and the host's and the containers' CPU and memory while
+/// the drive and the agent's own memory always, and the host's and the containers' CPU and memory while
 /// the session runs — known by the events stream being open, which asks
 /// nothing of <c>wslc</c>, since a command naming a stopped session opens it
 /// again. A reading notifies once when it has stayed past its threshold for
@@ -21,6 +23,7 @@ public sealed class NotificationWatcher(
     IHomeService home,
     IContainerService containers,
     WslcEvents events,
+    AgentRestarter restarter,
     TimeProvider time,
     ILogger<NotificationWatcher> logger) : BackgroundService
 {
@@ -35,6 +38,9 @@ public sealed class NotificationWatcher(
 
     /// <summary>Each reading watched, by its key (<c>host-cpu</c>, <c>container-memory:&lt;id&gt;</c>): since when it is past its threshold, and whether that was said.</summary>
     private readonly Dictionary<string, Watch> _watches = [];
+
+    /// <summary>The minutes the agent's memory was past its limit, for its restart.</summary>
+    private readonly PastMinutes _agentMemoryPast = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -70,6 +76,8 @@ public sealed class NotificationWatcher(
         {
             Check(new(NotificationKind.HostDisk, NotificationKind.HostDisk, "Host", "Disk", NotificationLink.Dashboard), HostUsage.DiskPercent(home.Disk()), now.HostDisk, now.Recovered, seen);
         }
+
+        CheckAgentMemory(now.AgentMemoryOrDefault(), now.Recovered, seen);
 
         if (events.Live && (now.HostCpu.On || now.HostMemory.On))
         {
@@ -109,12 +117,66 @@ public sealed class NotificationWatcher(
         }
     }
 
-    /// <summary>One reading against its threshold; null, not known, says nothing.</summary>
-    private void Check(Reading reading, double? value, NotificationThreshold threshold, bool recovered, HashSet<string> seen)
+    /// <summary>
+    /// The agent's working set against its limit: a notification, and a
+    /// restart when it was past it in so many of the last minutes. When it
+    /// notifies, the log says where the memory is, so a cause can be found
+    /// from the log alone.
+    /// </summary>
+    private void CheckAgentMemory(AgentMemoryWatch limit, bool recovered, HashSet<string> seen)
     {
-        if (value is not { } percent)
+        var megabytes = Environment.WorkingSet / (1024.0 * 1024);
+        RestartWhenPast(limit, megabytes);
+        var reading = new Reading(NotificationKind.AgentMemory, NotificationKind.AgentMemory, "Agent", "Memory", NotificationLink.System);
+        if (limit.On && Check(reading, megabytes, limit.Megabytes, limit.Minutes, Megabytes, recovered, seen))
+        {
+            var gc = GC.GetGCMemoryInfo();
+            logger.LogWarning(
+                "agent memory: working set {WorkingSet}, managed heap {Heap}, committed by the GC {Committed}, collections gen0 {Gen0} gen1 {Gen1} gen2 {Gen2}",
+                Megabytes(megabytes), Megabytes(gc.HeapSizeBytes / (1024.0 * 1024)), Megabytes(gc.TotalCommittedBytes / (1024.0 * 1024)),
+                GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+        }
+    }
+
+    /// <summary>
+    /// Asks for the agent's restart once its memory was past its limit in
+    /// <see cref="AgentMemoryWatch.RestartPast"/> of the last
+    /// <see cref="AgentMemoryWatch.RestartWithin"/> minutes; the minutes are
+    /// counted afresh after each request, so one that could not be made is
+    /// asked again only when they are met again.
+    /// </summary>
+    private void RestartWhenPast(AgentMemoryWatch limit, double megabytes)
+    {
+        if (!limit.Restart)
+        {
+            _agentMemoryPast.Clear();
+            return;
+        }
+
+        if (!_agentMemoryPast.Record(time.GetUtcNow(), megabytes > limit.Megabytes, limit.RestartPast, limit.RestartWithin) || restarter.Requested)
         {
             return;
+        }
+
+        _agentMemoryPast.Clear();
+        restarter.Request($"Its memory was past {Megabytes(limit.Megabytes)} in {limit.RestartPast} of the last {limit.RestartWithin} minutes; it is {Megabytes(megabytes)} now.");
+    }
+
+    private static string Megabytes(double megabytes) => $"{Math.Round(megabytes).ToString("N0", CultureInfo.InvariantCulture)} MB";
+
+    /// <summary>One reading against its threshold in percent; null, not known, says nothing.</summary>
+    private void Check(Reading reading, double? value, NotificationThreshold threshold, bool recovered, HashSet<string> seen) =>
+        Check(reading, value, threshold.Percent, threshold.Minutes, percent => Percents.Text(Math.Round(percent)), recovered, seen);
+
+    /// <summary>
+    /// One reading against a limit, written in its unit by <paramref name="text"/>;
+    /// null, not known, says nothing. Whether it notified, at this reading, that it is past.
+    /// </summary>
+    private bool Check(Reading reading, double? value, int limit, int minutes, Func<double, string> text, bool recovered, HashSet<string> seen)
+    {
+        if (value is not { } amount)
+        {
+            return false;
         }
 
         seen.Add(reading.Key);
@@ -125,30 +187,32 @@ public sealed class NotificationWatcher(
             _watches[reading.Key] = watch;
         }
 
-        if (percent > threshold.Percent)
+        if (amount > limit)
         {
             watch.Since ??= at;
-            if (!watch.Said && at - watch.Since >= TimeSpan.FromMinutes(threshold.Minutes))
+            if (!watch.Said && at - watch.Since >= TimeSpan.FromMinutes(minutes))
             {
                 watch.Said = true;
-                var held = threshold.Minutes > 0 ? $" for {threshold.Minutes} min" : "";
+                var held = minutes > 0 ? $" for {minutes} min" : "";
                 notifier.Raise(reading.Kind, NotificationSeverity.Warning,
-                    $"{reading.Subject}: {reading.Measure} at {Percents.Text(Math.Round(percent))}",
-                    $"{reading.Measure} has been past {threshold.Percent}%{held}.", reading.Link);
+                    $"{reading.Subject}: {reading.Measure} at {text(amount)}",
+                    $"{reading.Measure} has been past {text(limit)}{held}.", reading.Link);
+                return true;
             }
 
-            return;
+            return false;
         }
 
         if (watch.Said && recovered)
         {
             notifier.Raise(reading.Kind, NotificationSeverity.Info,
-                $"{reading.Subject}: {reading.Measure} back to {Percents.Text(Math.Round(percent))}",
-                $"{reading.Measure} is under {threshold.Percent}% again.", reading.Link);
+                $"{reading.Subject}: {reading.Measure} back to {text(amount)}",
+                $"{reading.Measure} is under {text(limit)} again.", reading.Link);
         }
 
         watch.Since = null;
         watch.Said = false;
+        return false;
     }
 
     /// <summary>What a reading is: its key, its notification's kind, what it is of, the measure, the page it opens.</summary>

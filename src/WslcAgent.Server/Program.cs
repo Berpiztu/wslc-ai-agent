@@ -190,6 +190,8 @@ builder.Services.AddSingleton<PackageFolders>();
 builder.Services.AddSingleton<IClientPackageService, ClientPackageService>();
 builder.Services.AddSingleton<AgentUpdateSettingsStore>();
 builder.Services.AddSingleton<AgentUpdateLauncher>();
+builder.Services.AddSingleton<AgentWork>();
+builder.Services.AddSingleton<AgentRestarter>();
 builder.Services.AddSingleton<AgentUpdater>();
 builder.Services.AddSingleton(services => new GitHubReleases(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, services.GetRequiredService<IAgentInfo>(), services.GetRequiredService<AgentUpdateSettingsStore>(), services.GetRequiredService<ILogger<GitHubReleases>>()));
 builder.Services.AddHostedService(services => services.GetRequiredService<AgentUpdater>());

@@ -30,6 +30,14 @@
     host and port, and write how it went to -Result. The installer's last step
     starts the new agent; when the installer fails, the old one is started
     again.
+.PARAMETER ScheduleRestart
+    What the agent runs to start itself again (its memory past its limit, Settings
+    -> Notifications): register and start the one-off task
+    WSLC-AI-Agent-Restart, which runs this script with -Restart in the user's
+    session; the agent then stops.
+.PARAMETER Restart
+    Wait for the agent to stop, stop it if it still holds its port after a
+    minute, and start it again, its icon beside the clock too.
 #>
 [CmdletBinding(DefaultParameterSetName = "Register")]
 param(
@@ -39,6 +47,8 @@ param(
     [Parameter(ParameterSetName = "Stop")][switch]$Stop,
     [Parameter(ParameterSetName = "ScheduleUpdate")][switch]$ScheduleUpdate,
     [Parameter(ParameterSetName = "Update")][switch]$Update,
+    [Parameter(ParameterSetName = "ScheduleRestart")][switch]$ScheduleRestart,
+    [Parameter(ParameterSetName = "Restart")][switch]$Restart,
     [Parameter(ParameterSetName = "ScheduleUpdate", Mandatory)][Parameter(ParameterSetName = "Update", Mandatory)][string]$Msi,
     [Parameter(ParameterSetName = "ScheduleUpdate", Mandatory)][Parameter(ParameterSetName = "Update", Mandatory)][string]$Version,
     [Parameter(ParameterSetName = "ScheduleUpdate", Mandatory)][Parameter(ParameterSetName = "Update", Mandatory)][string]$Result
@@ -47,6 +57,7 @@ param(
 $ErrorActionPreference = "Stop"
 $TaskName = "WSLC-AI-Agent"
 $UpdateTaskName = "WSLC-AI-Agent-Update"
+$RestartTaskName = "WSLC-AI-Agent-Restart"
 $RegistryKey = "HKCU:\Software\Berpiztu\wslc-agent\Agent"
 $ScriptPath = $PSCommandPath
 # An update runs from a copy of this script outside the install folder, which
@@ -177,6 +188,26 @@ function Register-UpdateTask {
     Start-ScheduledTask -TaskName $UpdateTaskName
 }
 
+function Register-RestartTask {
+    $action = New-HiddenAction "-File `"$ScriptPath`" -Restart" $InstallDir
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::FromMinutes(10))
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+    # No trigger: it runs once, now, and the next restart registers it again.
+    Register-ScheduledTask -TaskName $RestartTaskName -Action $action -Settings $settings -Principal $principal -Force `
+        -Description "Starts WSLC AI Agent again once it has stopped for it." | Out-Null
+    Start-ScheduledTask -TaskName $RestartTaskName
+}
+
+function Restart-Agent {
+    # The agent stops itself once this task is scheduled; one that has not let
+    # go of its port within a minute is stopped, as -Stop would.
+    $deadline = (Get-Date).AddMinutes(1)
+    while ((Get-ListenerProcessIds) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    Stop-Agent
+    Start-Agent
+}
+
 function Install-Update {
     # The agent stops itself once this task is scheduled; one that has not let
     # go of its port within a minute is stopped, as -Stop would.
@@ -210,4 +241,6 @@ switch ($PSCmdlet.ParameterSetName) {
     "Stop" { Stop-Agent }
     "ScheduleUpdate" { Register-UpdateTask }
     "Update" { Install-Update }
+    "ScheduleRestart" { Register-RestartTask }
+    "Restart" { Restart-Agent }
 }

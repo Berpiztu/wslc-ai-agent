@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using WslcAgent.Server.Wslc;
 
@@ -21,11 +20,6 @@ namespace WslcAgent.Server.Updates;
 /// </summary>
 public sealed class AgentUpdateLauncher(IOptions<WslcOptions> options, IHostApplicationLifetime lifetime, ILogger<AgentUpdateLauncher> logger)
 {
-    private const string ScriptName = "AgentLogonTask.ps1";
-
-    /// <summary>Long enough for PowerShell to start and register a task on a busy machine.</summary>
-    private static readonly TimeSpan ScheduleTimeout = TimeSpan.FromSeconds(60);
-
     /// <summary>Time for the notice that the agent is installing to reach the clients before it goes.</summary>
     private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(1);
 
@@ -42,42 +36,13 @@ public sealed class AgentUpdateLauncher(IOptions<WslcOptions> options, IHostAppl
         // while the installer runs, and the install folder is what it replaces.
         var staged = Path.Combine(folder, $"wslc-ai-agent-{version}.msi");
         File.Copy(installer, staged, overwrite: true);
-        var script = Path.Combine(folder, ScriptName);
-        File.Copy(Path.Combine(AppContext.BaseDirectory, ScriptName), script, overwrite: true);
+        var script = Path.Combine(folder, LogonTaskScript.FileName);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, LogonTaskScript.FileName), script, overwrite: true);
         File.Delete(ResultPath);
 
-        Schedule(script, folder, ["-ScheduleUpdate", "-Msi", staged, "-Version", version, "-Result", ResultPath]);
+        LogonTaskScript.Run(script, folder, ["-ScheduleUpdate", "-Msi", staged, "-Version", version, "-Result", ResultPath], "update");
         logger.LogWarning(AgentUpdater.LogPrefix + "The agent stops to update itself to {Version}: the task WSLC-AI-Agent-Update installs {Installer} and starts it again", version, staged);
         _ = StopAsync();
-    }
-
-    private static void Schedule(string script, string folder, IReadOnlyList<string> arguments)
-    {
-        var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-        var start = new ProcessStartInfo(powershell)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardError = true,
-            WorkingDirectory = folder,
-        };
-        foreach (var argument in (string[])["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, .. arguments])
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start, so the update could not be scheduled.");
-        var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(ScheduleTimeout))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new InvalidOperationException("Scheduling the update did not finish in time.");
-        }
-
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"Scheduling the update failed ({process.ExitCode}): {errors.Result.Trim()}");
-        }
     }
 
     private async Task StopAsync()
