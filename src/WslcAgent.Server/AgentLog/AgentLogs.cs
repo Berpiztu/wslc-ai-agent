@@ -9,9 +9,13 @@ namespace WslcAgent.Server.AgentLog;
 
 /// <summary>
 /// The Logs page's reading of <see cref="AgentLogFile"/>:
-/// every file parsed into entries (a line in the log format starts
+/// files parsed into entries (a line in the log format starts
 /// one, the lines after it are its details), merged by timestamp, the last
 /// <c>tail</c> kept; deleting rewrites each file without the chosen entries.
+/// A tail is read from the end of each file, and everything else entry by
+/// entry, so what is held does not grow with the files: reading every file
+/// whole on each refresh of the page took gigabytes once a file was large,
+/// and failed for want of memory.
 /// A <c>wslc</c> command's entry is read back as the command it records
 /// (<see cref="CliTraceBlock"/>), and the commands running at this moment,
 /// which are not in any file yet, are listed after the last entry — so the
@@ -44,28 +48,39 @@ public sealed partial class AgentLogs(AgentLogFile file, ICliActivity activity) 
 
     private const string TimestampFormat = "yyyy-MM-dd HH:mm:ss.fff";
 
+    /// <summary>The end of a file read first for a tail: some five hundred entries, at the size a command's entry is written.</summary>
+    private const long TailWindow = 256 * 1024;
+
+    private const int ScanBuffer = 64 * 1024;
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
     private readonly Dictionary<string, int> _ordinals = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The last <paramref name="tail"/> entries of the files, then the commands
     /// running right now — abridged. With <paramref name="after"/>, only the
-    /// entries after that one: what a page that keeps refreshing asks for, so its
-    /// list only grows at the end and what is being read never moves; an id that
-    /// is no longer there (deleted) answers with the tail.
+    /// entries after that one among the last <see cref="MaxTail"/>: what a page
+    /// that keeps refreshing asks for, so its list only grows at the end and what
+    /// is being read never moves; an id that is no longer there (deleted, or
+    /// further back) answers with the tail.
     /// </summary>
     public IReadOnlyList<AgentLogEntry> Read(int? tail, int? after = null)
     {
-        var entries = ReadAll();
+        var entries = Last(after is null ? NormalizeTail(tail) : MaxTail);
         var index = after is { } id ? entries.FindIndex(entry => entry.Id == id) : -1;
         var kept = index >= 0 ? entries.Skip(index + 1).ToList() : Tail(entries, tail);
         return [.. kept.Select(entry => ToContract(entry, whole: false)), .. activity.Running().Select(RunningEntry)];
     }
 
-    /// <summary>The entries with these ids, whole: a command's output entire, never cut.</summary>
+    /// <summary>The entries with these ids, whole: a command's output entire, never cut. Only the files they are in are read.</summary>
     public IReadOnlyList<AgentLogEntry> Entries(IReadOnlyCollection<int> entryIds)
     {
         var ids = entryIds.ToHashSet();
-        return ReadAll().Where(entry => ids.Contains(entry.Id)).Select(entry => ToContract(entry, whole: true)).ToList();
+        var ordinals = ids.Select(id => id / IdsPerFile).ToHashSet();
+        return Merge(file.Files().Where(path => ordinals.Contains(Ordinal(path)))
+                .SelectMany(path => Numbered(AllOf(path), path).Where(entry => ids.Contains(entry.Id))))
+            .Select(entry => ToContract(entry, whole: true)).ToList();
     }
 
     /// <summary>
@@ -75,21 +90,21 @@ public sealed partial class AgentLogs(AgentLogFile file, ICliActivity activity) 
     /// <see cref="Volumes.VolumeBackups.Prefix"/>).
     /// </summary>
     public IReadOnlyList<(string Timestamp, string Level, string Message)> Messages(string prefix) =>
-        [.. ReadAll().Where(entry => entry.Message.StartsWith(prefix, StringComparison.Ordinal))
+        [.. Merge(file.Files().SelectMany(path => AllOf(path).Where(entry => entry.Message.StartsWith(prefix, StringComparison.Ordinal))))
             .Select(entry => (entry.Timestamp, entry.Level, entry.Message[prefix.Length..]))];
 
-    /// <summary>The <c>wslc</c> commands, newest first: the ones running now, then the finished ones the files hold.</summary>
+    /// <summary>The <c>wslc</c> commands, newest first: the ones running now, then the finished ones among the last <see cref="MaxTail"/> entries.</summary>
     public IReadOnlyList<CliTraceEntry> Recent(int max)
     {
         var running = Enumerable.Reverse(activity.Running());
-        var finished = Enumerable.Reverse(ReadAll()).Select(CommandOf).OfType<CliTraceEntry>();
+        var finished = Enumerable.Reverse(Last(MaxTail)).Select(CommandOf).OfType<CliTraceEntry>();
         return [.. running.Concat(finished).Take(Math.Max(1, max))];
     }
 
     /// <summary>The same entries as plain text.</summary>
     public string Text(int? tail)
     {
-        var kept = Tail(ReadAll(), tail);
+        var kept = Last(NormalizeTail(tail));
         if (kept.Count == 0)
         {
             return "No logs yet.";
@@ -124,29 +139,55 @@ public sealed partial class AgentLogs(AgentLogFile file, ICliActivity activity) 
     /// <summary>Empties every file: the whole log goes, the entries past the tail included; how many went.</summary>
     public int Clear() => Rewrite(_ => false);
 
-    /// <summary>Rewrites each file with the entries <paramref name="keep"/> keeps; how many were dropped.</summary>
+    /// <summary>
+    /// Rewrites each file with the entries <paramref name="keep"/> keeps; how
+    /// many were dropped. What is kept goes through a file beside it first, so
+    /// a file is never held whole in memory.
+    /// </summary>
     private int Rewrite(Func<Entry, bool> keep)
     {
         var deleted = 0;
         lock (file.Gate)
         {
-            foreach (var group in ReadAll().GroupBy(entry => entry.File))
+            foreach (var path in file.Files())
             {
-                var kept = group.Where(keep).ToList();
-                var removed = group.Count() - kept.Count;
-                if (removed == 0)
-                {
-                    continue;
-                }
-
+                var kept = path + ".rewrite";
                 try
                 {
-                    File.WriteAllText(group.Key, string.Concat(kept.SelectMany(entry => entry.RawLines).Select(line => line + "\n")));
-                    deleted += removed;
+                    var removed = 0;
+                    using (var writer = new StreamWriter(kept, append: false, Utf8))
+                    {
+                        foreach (var entry in Numbered(AllOf(path), path))
+                        {
+                            if (!keep(entry))
+                            {
+                                removed++;
+                                continue;
+                            }
+
+                            foreach (var line in entry.RawLines)
+                            {
+                                writer.Write(line);
+                                writer.Write('\n');
+                            }
+                        }
+                    }
+
+                    if (removed > 0)
+                    {
+                        using var source = File.OpenRead(kept);
+                        using var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                        source.CopyTo(target);
+                        deleted += removed;
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A file another process still holds keeps its entries; the others are rewritten.
+                }
+                finally
+                {
+                    File.Delete(kept);
                 }
             }
         }
@@ -156,41 +197,63 @@ public sealed partial class AgentLogs(AgentLogFile file, ICliActivity activity) 
 
     internal static int NormalizeTail(int? tail) => tail is null or <= 0 ? DefaultTail : Math.Min(tail.Value, MaxTail);
 
-    /// <summary>Entries of one file, in the order written, each knowing the line it starts on.</summary>
-    internal static List<Entry> Parse(IEnumerable<string> lines, string path)
+    /// <summary>Entries of lines read in the order written, each knowing the line of its file it starts on (<paramref name="firstLine"/> for the first line given); lines before the first entry belong to one that began earlier, and are left out.</summary>
+    internal static IEnumerable<Entry> Parse(IEnumerable<string> lines, string path, int firstLine = 0)
     {
-        var entries = new List<Entry>();
-        var number = 0;
+        Entry? current = null;
+        var number = firstLine;
         foreach (var line in lines)
         {
             var match = EntryLine().Match(line);
             if (match.Success)
             {
-                entries.Add(new Entry(path, number, match.Groups["timestamp"].Value, match.Groups["level"].Value,
-                    match.Groups["source"].Value.Trim(), match.Groups["message"].Value, [], [line]));
+                if (current is not null)
+                {
+                    yield return current;
+                }
+
+                current = new Entry(path, number, match.Groups["timestamp"].Value, match.Groups["level"].Value,
+                    match.Groups["source"].Value.Trim(), match.Groups["message"].Value, [], [line]);
             }
-            else if (entries.Count > 0)
+            else if (current is not null)
             {
-                entries[^1].Details.Add(line);
-                entries[^1].RawLines.Add(line);
+                current.Details.Add(line);
+                current.RawLines.Add(line);
             }
 
             number++;
         }
 
-        return entries;
+        if (current is not null)
+        {
+            yield return current;
+        }
     }
 
     private static List<Entry> Tail(List<Entry> entries, int? tail) =>
         entries.Skip(Math.Max(0, entries.Count - NormalizeTail(tail))).ToList();
 
-    /// <summary>Every file merged into one stream, each entry with its id (<see cref="IdsPerFile"/>).</summary>
-    private List<Entry> ReadAll() =>
-        file.Files()
-            .SelectMany(path => Parse(ReadLines(path), path).Select(entry => entry with { Id = Ordinal(path) * IdsPerFile + entry.Line }))
-            .OrderBy(entry => entry.Timestamp, StringComparer.Ordinal)
-            .ThenBy(entry => entry.File, StringComparer.Ordinal)
-            .ToList();
+    /// <summary>
+    /// The last <paramref name="count"/> entries of every file merged, exactly:
+    /// each of them is among the last <paramref name="count"/> of its own file,
+    /// so only the end of each file is read, however long it is.
+    /// </summary>
+    private List<Entry> Last(int count)
+    {
+        var merged = Merge(file.Files().SelectMany(path => Numbered(TailOf(path, count), path))).ToList();
+        return merged.Count > count ? merged[^count..] : merged;
+    }
+
+    /// <summary>Entries of several files as one stream, by time; within a file, in the order written.</summary>
+    private static IOrderedEnumerable<Entry> Merge(IEnumerable<Entry> entries) =>
+        entries.OrderBy(entry => entry.Timestamp, StringComparer.Ordinal).ThenBy(entry => entry.File, StringComparer.Ordinal);
+
+    /// <summary>Each entry with its id (<see cref="IdsPerFile"/>).</summary>
+    private IEnumerable<Entry> Numbered(IEnumerable<Entry> entries, string path)
+    {
+        var first = Ordinal(path) * IdsPerFile;
+        return entries.Select(entry => entry with { Id = first + entry.Line });
+    }
 
     /// <summary>A file's number, given the first time this process sees it and kept for as long as the process runs.</summary>
     private int Ordinal(string path)
@@ -207,20 +270,114 @@ public sealed partial class AgentLogs(AgentLogFile file, ICliActivity activity) 
         }
     }
 
-    /// <summary>A file the writer holds is read through its share mode; a transient lock reads as empty.</summary>
-    private static IEnumerable<string> ReadLines(string path)
+    /// <summary>
+    /// The last <paramref name="count"/> entries of one file, read from its end:
+    /// a window of <see cref="TailWindow"/> bytes, four times larger each time
+    /// it holds fewer, until it does or reaches the start. The lines before the
+    /// window are counted, not read, for the line each entry starts on.
+    /// </summary>
+    private static List<Entry> TailOf(string path, int count)
     {
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var text = reader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd('\n');
-            return text.Length == 0 ? [] : text.Split('\n');
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        using var stream = TryOpen(path);
+        if (stream is null)
         {
             return [];
         }
+
+        var length = stream.Length;
+        for (var window = TailWindow; ; window *= 4)
+        {
+            var from = LineStartFrom(stream, Math.Max(0, length - window));
+            var firstLine = CountLines(stream, from);
+            var entries = Parse(LinesFrom(stream, from), path, firstLine).ToList();
+            if (entries.Count >= count || from == 0)
+            {
+                return entries.Count > count ? entries[^count..] : entries;
+            }
+        }
+    }
+
+    /// <summary>Every entry of one file, read as it goes: nothing but the entry at hand is held.</summary>
+    private static IEnumerable<Entry> AllOf(string path)
+    {
+        using var stream = TryOpen(path);
+        if (stream is null)
+        {
+            yield break;
+        }
+
+        foreach (var entry in Parse(LinesFrom(stream, 0), path))
+        {
+            yield return entry;
+        }
+    }
+
+    /// <summary>A file the writer holds is opened through its share mode; a transient lock reads as empty.</summary>
+    private static FileStream? TryOpen(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The lines from <paramref name="offset"/>, which starts one. The writer ends every line with a lone <c>\n</c>.</summary>
+    private static IEnumerable<string> LinesFrom(FileStream stream, long offset)
+    {
+        stream.Position = offset;
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
+    }
+
+    /// <summary>Where the first line that starts at or after <paramref name="start"/> begins; the file's end when none does.</summary>
+    private static long LineStartFrom(FileStream stream, long start)
+    {
+        if (start == 0)
+        {
+            return 0;
+        }
+
+        var buffer = new byte[ScanBuffer];
+        stream.Position = start - 1;
+        int read;
+        while ((read = stream.Read(buffer)) > 0)
+        {
+            var newline = buffer.AsSpan(0, read).IndexOf((byte)'\n');
+            if (newline >= 0)
+            {
+                return stream.Position - read + newline + 1;
+            }
+        }
+
+        return stream.Position;
+    }
+
+    /// <summary>How many lines end before <paramref name="end"/>.</summary>
+    private static int CountLines(FileStream stream, long end)
+    {
+        var buffer = new byte[ScanBuffer];
+        var lines = 0;
+        stream.Position = 0;
+        for (var left = end; left > 0;)
+        {
+            var read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+            if (read == 0)
+            {
+                break;
+            }
+
+            lines += buffer.AsSpan(0, read).Count((byte)'\n');
+            left -= read;
+        }
+
+        return lines;
     }
 
     /// <summary>

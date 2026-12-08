@@ -90,6 +90,40 @@ public sealed class CliActivityTests
         Assert.Equal($"wslc image pull alpine\nTrace: {id} | Status: error | Exit code: 1 | Duration: 2000 ms\nOutput:\npulled 3 layers\nErrors:\nno space left", message);
     }
 
+    /// <summary>A whole list read without trouble keeps its line and outcome, not its output; one that failed, and any other command, keep it.</summary>
+    [Fact]
+    public void A_list_that_worked_is_written_without_its_output()
+    {
+        var written = new List<(LogLevel Level, string Message)>();
+        var activity = new CliActivity(new CapturingLogger(written));
+
+        var list = activity.Start(["--session", "wslc-cli-me", "image", "list", "--format", "json"]);
+        activity.Finish(list, TimeSpan.FromMilliseconds(50), 0, "success", "{\"ID\":\"abc\"}", "");
+        var failed = activity.Start(["container", "list", "--all", "--format", "json"]);
+        activity.Finish(failed, TimeSpan.FromMilliseconds(50), 1, "error", "[]", "in use");
+        var inspect = activity.Start(["container", "inspect", "web"]);
+        activity.Finish(inspect, TimeSpan.FromMilliseconds(50), 0, "success", "[{}]", "");
+
+        Assert.Equal($"wslc --session wslc-cli-me image list --format json\nTrace: {list} | Status: success | Exit code: 0 | Duration: 50 ms", written[0].Message);
+        Assert.Contains("Output:\n[]\nErrors:\nin use", written[1].Message);
+        Assert.Contains("Output:\n[{}]", written[2].Message);
+    }
+
+    [Fact]
+    public void A_list_read_names_nothing()
+    {
+        Assert.True(CliTraceDescription.IsListRead(["container", "list", "--all", "--format", "json"]));
+        Assert.True(CliTraceDescription.IsListRead(["--session", "s", "container", "stats", "--all", "--format", "json"]));
+        Assert.True(CliTraceDescription.IsListRead(["image", "list", "--digests", "--format", "json"]));
+        Assert.True(CliTraceDescription.IsListRead(["container", "list", "--all", "--filter", "label=a=b", "--format", "json"]));
+        Assert.True(CliTraceDescription.IsListRead(["volume", "ls"]));
+        Assert.True(CliTraceDescription.IsListRead(["ps", "-a"]));
+        Assert.False(CliTraceDescription.IsListRead(["container", "stats", "web"]));
+        Assert.False(CliTraceDescription.IsListRead(["network", "inspect", "bridge", "--format", "json"]));
+        Assert.False(CliTraceDescription.IsListRead(["system", "session", "list"]));
+        Assert.False(CliTraceDescription.IsListRead(["image", "pull", "alpine"]));
+    }
+
     [Fact]
     public void A_finished_command_that_worked_is_information()
     {

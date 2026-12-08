@@ -92,6 +92,55 @@ public static class CliTraceDescription
         [Containers] = "containers", [Images] = "images", [Networks] = "networks", [Volumes] = "volumes",
     };
 
+    /// <summary>The verbs that read a whole list under a resource noun (<c>container list</c>, <c>image ls</c>, <c>container stats</c>).</summary>
+    private static readonly HashSet<string> ListVerbs = new(StringComparer.Ordinal) { "list", "ls", "ps", "stats" };
+
+    /// <summary>The same, standing alone (<c>ps</c>, <c>images</c>, <c>stats</c>).</summary>
+    private static readonly HashSet<string> ListCommands = new(StringComparer.Ordinal) { "ps", "images", "stats" };
+
+    /// <summary>Flags whose value follows them as a word of its own in a list read.</summary>
+    private static readonly HashSet<string> ListValueFlags = new(StringComparer.Ordinal) { "--filter", "-f" };
+
+    /// <summary>
+    /// Whether the command reads a whole list of containers, images, networks
+    /// or volumes, or the stats of every container: nothing named, only
+    /// flags. Pages and the agent's own watchers ask for these every few
+    /// seconds; what they print is what those pages show at that moment.
+    /// </summary>
+    public static bool IsListRead(IReadOnlyList<string> args)
+    {
+        var (_, command) = SplitGlobalFlags([.. args.Where(part => part.Length > 0)]);
+        var words = command.Select(token => token.ToLowerInvariant()).ToList();
+        int rest;
+        if (words.Count >= 2 && NounKind.ContainsKey(words[0]) && ListVerbs.Contains(words[1]))
+        {
+            rest = 2;
+        }
+        else if (words.Count >= 1 && ListCommands.Contains(words[0]))
+        {
+            rest = 1;
+        }
+        else
+        {
+            return false;
+        }
+
+        for (var index = rest; index < words.Count; index++)
+        {
+            if (!words[index].StartsWith('-'))
+            {
+                return false;
+            }
+
+            if (ListValueFlags.Contains(words[index]))
+            {
+                index++;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The kind, title and session of one <c>wslc</c> argument list.</summary>
     public static (string Kind, string Title, string Session) Describe(IReadOnlyList<string> args)
     {

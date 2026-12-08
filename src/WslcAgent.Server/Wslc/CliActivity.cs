@@ -6,7 +6,8 @@ namespace WslcAgent.Server.Wslc;
 /// Every <c>wslc</c> command the agent runs, on its way through. A command is
 /// entered when it starts, so a slow one is listed as running from the moment
 /// it begins, and written to the agent's log when it ends — its line, how it
-/// ended, how long it took and what it printed (<see cref="CliTraceBlock"/>) —
+/// ended, how long it took and what it printed (<see cref="CliTraceBlock"/>),
+/// save the output of a whole list read without trouble —
 /// where the Logs page and the <c>cli_activity</c> tool read it back. Only
 /// what is running right now lives in memory; the log file is the record.
 /// The values of environment variables and build arguments are hidden in
@@ -72,8 +73,19 @@ public sealed class CliActivity(ILogger<CliActivity> logger) : ICliActivity
         // A container that was not there is not something that went wrong
         // ("not_found"): it stays in the record, out of that filter.
         var level = status is "success" or "cancelled" or "not_found" ? LogLevel.Information : LogLevel.Error;
-        logger.Log(level, "{Program} {Args}\n{Outcome}", trace.Program, string.Join(' ', trace.Args), CliTraceBlock.Write(id, status, exitCode, duration, ShownValues.Output(stdout), ShownValues.Output(stderr), Named(trace)));
+        var kept = KeepsOutput(trace, status) ? ShownValues.Output(stdout) : "";
+        logger.Log(level, "{Program} {Args}\n{Outcome}", trace.Program, string.Join(' ', trace.Args), CliTraceBlock.Write(id, status, exitCode, duration, kept, ShownValues.Output(stderr), Named(trace)));
     }
+
+    /// <summary>
+    /// Whether what the command printed goes into the log. A whole list that
+    /// was read without trouble does not: pages ask for one every few seconds,
+    /// and their outputs were nine tenths of a log that grew by half a gigabyte
+    /// a day. Its line, its outcome and what it wrote as errors stay; a list
+    /// that failed keeps everything, as every other command does.
+    /// </summary>
+    private static bool KeepsOutput(CliTraceEntry trace, string status) =>
+        status != "success" || trace.Program != "wslc" || !CliTraceDescription.IsListRead(trace.Args);
 
     /// <summary>The title a scope gave the command, which its arguments alone would not give back when the log is read; null for the rest.</summary>
     private static string? Named(CliTraceEntry trace) =>

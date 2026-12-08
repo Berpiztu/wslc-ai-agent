@@ -143,6 +143,54 @@ public sealed class AgentLogsTests
         Assert.Equal(0, logs.Clear());
     }
 
+    /// <summary>A file far larger than the tail is read from its end, and its entries keep the ids of the lines they start on.</summary>
+    [Fact]
+    public void A_tail_is_read_from_the_end_with_the_lines_counted()
+    {
+        using var file = NewFile(out var directory);
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; i < 20000; i++)
+        {
+            text.Append($"2026-09-16 10:00:00.000 | INFO     | Api - entry {i}\n   detail {i}\n");
+        }
+
+        File.WriteAllText(Path.Combine(directory, "wslc-ai-agent.1.log"), text.ToString());
+        var logs = Logs(file);
+
+        var entries = logs.Read(tail: 3);
+
+        Assert.Equal(["entry 19997", "entry 19998", "entry 19999"], entries.Select(e => e.Message));
+        Assert.Equal([39994, 39996, 39998], entries.Select(e => e.EntryId));
+        Assert.Equal(["entry 19999"], logs.Read(tail: 3, after: 39996).Select(e => e.Message));
+        Assert.Equal("   detail 5", Assert.Single(logs.Entries([10])).Details[^1]);
+        Assert.Equal(20000, logs.Messages("entry ").Count);
+    }
+
+    /// <summary>The other files go, the oldest first, until all of them fit; the newest stay.</summary>
+    [Fact]
+    public void Files_past_the_total_size_go_the_oldest_first()
+    {
+        var directory = TestHost.TempDataDirectory();
+        var oldest = Sized(Path.Combine(directory, "wslc-ai-agent.1.log"), 60, DateTime.UtcNow.AddHours(-2));
+        var newest = Sized(Path.Combine(directory, "wslc-ai-agent.2.log"), 60, DateTime.UtcNow.AddHours(-1));
+
+        using var file = new AgentLogFile(Options.Create(new WslcOptions { LogDirectory = directory }));
+
+        Assert.False(File.Exists(oldest));
+        Assert.True(File.Exists(newest));
+
+        static string Sized(string path, int megabytes, DateTime written)
+        {
+            using (var stream = File.Create(path))
+            {
+                stream.SetLength(megabytes * 1024L * 1024);
+            }
+
+            File.SetLastWriteTimeUtc(path, written);
+            return path;
+        }
+    }
+
     [Fact]
     public void Tail_defaults_to_500_and_stops_at_5000()
     {

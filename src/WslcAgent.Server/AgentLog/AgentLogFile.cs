@@ -9,32 +9,45 @@ namespace WslcAgent.Server.AgentLog;
 /// The agent's own log on disk, in this format
 /// (<c>yyyy-MM-dd HH:mm:ss.fff | LEVEL    | source - message</c>, further lines
 /// of a message below it). One file per process, so an agent restarting while
-/// the old one still exits never shares a file; files of other processes older
-/// than a week or over 20 MB are dropped when the agent starts. Lines are queued and written by one background writer that holds
-/// <see cref="Gate"/>, which the Logs page's delete takes too.
+/// the old one still exits never shares a file; a file that would pass
+/// <see cref="MaxBytes"/> is followed by the next part of it
+/// (<c>wslc-ai-agent.PID.2.log</c>…), so an agent that runs for weeks does not
+/// grow one file without end. Each time a file is opened or a part begun, the
+/// other files older than a week go, and then the oldest until all of them
+/// fit in <see cref="MaxTotalBytes"/>. Lines are queued and written by one
+/// background writer that holds <see cref="Gate"/>, which the Logs page's
+/// delete takes too.
 /// </summary>
 public sealed class AgentLogFile : IDisposable
 {
     public const string FilePrefix = "wslc-ai-agent";
-    private const long MaxBytes = 20L * 1024 * 1024;
+
+    /// <summary>The size a file is not let past: the batch that would go over it begins the next part.</summary>
+    public const long MaxBytes = 20L * 1024 * 1024;
+
+    /// <summary>What every file together may hold.</summary>
+    public const long MaxTotalBytes = 5 * MaxBytes;
+
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _writer;
+    private int _part = 1;
 
     public AgentLogFile(IOptions<WslcOptions> options)
     {
         Directory = options.Value.EffectiveLogDirectory;
-        CurrentPath = Path.Combine(Directory, $"{FilePrefix}.{Environment.ProcessId}.log");
+        CurrentPath = PartPath(_part);
         System.IO.Directory.CreateDirectory(Directory);
-        PruneOldFiles();
+        Prune();
         _writer = Task.Run(WriteAsync);
     }
 
     public string Directory { get; }
 
-    public string CurrentPath { get; }
+    /// <summary>The file being written now: this process's latest part.</summary>
+    public string CurrentPath { get; private set; }
 
     /// <summary>Held while lines are appended and while a delete rewrites the files.</summary>
     public Lock Gate { get; } = new();
@@ -62,8 +75,7 @@ public sealed class AgentLogFile : IDisposable
             {
                 lock (Gate)
                 {
-                    using var stream = new FileStream(CurrentPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                    stream.Write(Utf8.GetBytes(batch.ToString()));
+                    Write(Utf8.GetBytes(batch.ToString()));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -73,21 +85,58 @@ public sealed class AgentLogFile : IDisposable
         }
     }
 
-    private void PruneOldFiles()
+    /// <summary>Appends a batch, first beginning the next part when it would take the file past <see cref="MaxBytes"/>. Called under <see cref="Gate"/>.</summary>
+    private void Write(byte[] bytes)
     {
-        foreach (var path in Files().Where(path => !path.Equals(CurrentPath, StringComparison.OrdinalIgnoreCase)))
+        var stream = Open();
+        try
+        {
+            if (stream.Length > 0 && stream.Length + bytes.Length > MaxBytes)
+            {
+                stream.Dispose();
+                CurrentPath = PartPath(++_part);
+                Prune();
+                stream = Open();
+            }
+
+            stream.Write(bytes);
+        }
+        finally
+        {
+            stream.Dispose();
+        }
+    }
+
+    private FileStream Open() => new(CurrentPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+    private string PartPath(int part) =>
+        Path.Combine(Directory, part == 1 ? $"{FilePrefix}.{Environment.ProcessId}.log" : $"{FilePrefix}.{Environment.ProcessId}.{part}.log");
+
+    /// <summary>Drops, of the files other than the current one, those older than <see cref="MaxAge"/>, then the oldest until every file fits in <see cref="MaxTotalBytes"/>.</summary>
+    private void Prune()
+    {
+        var current = new FileInfo(CurrentPath);
+        var total = current.Exists ? current.Length : 0;
+        var others = Files()
+            .Where(path => !path.Equals(CurrentPath, StringComparison.OrdinalIgnoreCase))
+            .Select(path => new FileInfo(path))
+            .OrderByDescending(file => file.LastWriteTimeUtc);
+        foreach (var file in others)
         {
             try
             {
-                var file = new FileInfo(path);
-                if (DateTime.UtcNow - file.LastWriteTimeUtc > MaxAge || file.Length > MaxBytes)
+                if (DateTime.UtcNow - file.LastWriteTimeUtc > MaxAge || total + file.Length > MaxTotalBytes)
                 {
                     file.Delete();
+                }
+                else
+                {
+                    total += file.Length;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Still open in an exiting agent, or not ours to delete: it waits for the next start.
+                // Still open in an exiting agent, or not ours to delete: it waits for the next part or the next start.
             }
         }
     }
