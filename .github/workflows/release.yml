@@ -44,7 +44,7 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           if ("${{ github.ref_type }}" -ne "tag") {
-            Write-Host "On the branch $tag: a trial, the installers built and nothing published."
+            Write-Host "On the branch ${tag}: a trial, the installers built and nothing published."
             "trial=true" >> $env:GITHUB_OUTPUT
             "local=false" >> $env:GITHUB_OUTPUT
             "preview=false" >> $env:GITHUB_OUTPUT
