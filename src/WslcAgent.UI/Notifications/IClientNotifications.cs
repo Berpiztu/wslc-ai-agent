@@ -59,7 +59,7 @@ public interface IClientNotifications
     string? TakeOpened();
 }
 
-/// <summary>The browser's: nothing is pushed to it, and it shows nothing.</summary>
+/// <summary>The browser's: nothing is pushed to it, and it shows no system notification; a page that is open shows them as toasts (<see cref="AgentNotificationToasts"/>).</summary>
 public sealed class NoClientNotifications : IClientNotifications
 {
     public bool Supported => false;

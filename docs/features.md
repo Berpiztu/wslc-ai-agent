@@ -586,7 +586,9 @@ The Home page is a dashboard designed by each user, not a fixed screen.
 - **One phone, several agents**: each push says which agent it comes from,
   and a tap on another agent's opens the app on that agent.
 - **Delivered** as Windows notifications by the tray and the Windows app, and
-  as push notifications on Android, with a Cancel button on an update's.
+  as push notifications on Android, with a Cancel button on an update's; in
+  the browser, while a page is open, as a red toast that stays until closed,
+  with Open for its page.
 - Tapping one opens its page; the history is kept.
 
 ## Clients
