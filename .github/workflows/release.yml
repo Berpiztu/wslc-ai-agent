@@ -57,6 +57,8 @@ jobs:
           "preview=$(if ($message -match '^Preview ') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
 
   build:
+    # Named by the installer alone, not by every value of its matrix row.
+    name: build (${{ matrix.installer }})
     needs: prepare
     if: needs.prepare.outputs.local != 'true'
     runs-on: windows-latest
