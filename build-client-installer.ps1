@@ -26,10 +26,6 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 . (Join-Path $RepoRoot "packaging\Packaging.ps1")
 
-# security-watch first: a library this build would use with a known
-# vulnerability, moderate or worse, stops it before anything is built.
-Test-SecurityWatch
-
 Import-WslcAgentPrivateSettings
 
 $Csproj = Join-Path $RepoRoot "src\WslcAgent.App\WslcAgent.App.csproj"
@@ -37,6 +33,18 @@ $WixProj = Join-Path $RepoRoot "packaging\client-install\WslcAgent.Client.wixpro
 $Stage = Join-Path $RepoRoot "dist\client-msi-payload"
 $MsiDest = Join-Path $RepoRoot "dist\wslc-ai-client.msi"
 $Tfm = "net10.0-windows10.0.19041.0"
+
+# Restored first, as the publish restores: the list of libraries
+# security-watch is asked about is read from what the restores leave
+# (obj\project.assets.json), so it has to be this build's. Asked before, it
+# was the last restore's, with the Android client in it, and the build sent a
+# second list at its end. The publish restores again, and finds it done.
+& dotnet restore $Csproj -p:Configuration=Release -p:TargetFramework=$Tfm -r win-x64 -p:SelfContained=true -p:WslcAgentWindowsOnly=true -p:WindowsPackageType=None -nologo @(Get-WslcAgentDotnetOutput)
+if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
+
+# security-watch before anything is built: a library this build uses with a
+# known vulnerability, moderate or worse, stops it here.
+Test-SecurityWatch
 
 if ($Clean) {
     foreach ($path in @($Stage, $MsiDest, (Join-Path $RepoRoot "packaging\client-install\bin"), (Join-Path $RepoRoot "packaging\client-install\obj"))) {

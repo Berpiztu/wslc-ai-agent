@@ -27,15 +27,25 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 . (Join-Path $RepoRoot "packaging\Packaging.ps1")
 
-# security-watch first: a library this build would use with a known
-# vulnerability, moderate or worse, stops it before anything is built.
-Test-SecurityWatch
-
 Import-WslcAgentPrivateSettings
 
 $Csproj = Join-Path $RepoRoot "src\WslcAgent.App\WslcAgent.App.csproj"
 $Tfm = "net10.0-android"
 $ApkDest = Join-Path $RepoRoot "dist\wslc-ai-client.apk"
+# One ABI unless -Full, the same for the restore and the publish.
+$Runtime = @(if (-not $Full) { "-r", "android-arm64" })
+
+# Restored first, as the publish restores: the list of libraries
+# security-watch is asked about is read from what the restores leave
+# (obj\project.assets.json), so it has to be this build's. Asked before, it
+# was the last restore's, the client's without Android, and the build sent a
+# second list at its end. The publish restores again, and finds it done.
+& dotnet restore $Csproj -p:Configuration=Release -p:TargetFramework=$Tfm @Runtime -nologo @(Get-WslcAgentDotnetOutput)
+if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
+
+# security-watch before anything is built: a library this build uses with a
+# known vulnerability, moderate or worse, stops it here.
+Test-SecurityWatch
 
 if ($Clean -and (Test-Path -LiteralPath $ApkDest)) { Remove-Item -Force -LiteralPath $ApkDest }
 
@@ -57,7 +67,7 @@ if ($Full) {
     $publishArgs += "-p:AndroidCreatePackagePerAbi=false"
     $abiLabel = "all ABIs"
 } else {
-    $publishArgs += @("-r", "android-arm64")
+    $publishArgs += $Runtime
     $abiLabel = "arm64-v8a"
 }
 

@@ -29,10 +29,6 @@ $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 . (Join-Path $RepoRoot "packaging\Packaging.ps1")
 
-# security-watch first: a library this build would use with a known
-# vulnerability, moderate or worse, stops it before anything is built.
-Test-SecurityWatch
-
 # The whole solution; without the client, the projects that are everything
 # else: the tests (and through them the agent, its web UI and the dashboard),
 # the tray with its toasts, and the wslc-compose command.
@@ -46,6 +42,11 @@ $Targets = @(if ($NoClient) {
 })
 $Scope = @(if (-not $NoClient) { Get-WslcAgentSolutionScope })
 
+# Restored first, every target: the list of libraries security-watch is asked
+# about is read from what the restores leave (obj\project.assets.json), so it
+# has to be this build's. Asked before, it was the last restore's on this
+# machine, an editor's with the Android client in it, and the build that
+# then restored without it sent a second list at its end.
 foreach ($target in $Targets) {
     $name = Split-Path -Leaf $target
 
@@ -54,7 +55,14 @@ foreach ($target in $Targets) {
     Write-Host "Restoring $name ($Configuration)..." -ForegroundColor Cyan
     dotnet restore $target -nologo -v q -p:Configuration=$Configuration @Scope
     if ($LASTEXITCODE -ne 0) { throw "dotnet restore of $name failed with exit code $LASTEXITCODE" }
+}
 
+# security-watch before anything is built: a library this build uses with a
+# known vulnerability, moderate or worse, stops it here.
+Test-SecurityWatch
+
+foreach ($target in $Targets) {
+    $name = Split-Path -Leaf $target
     Write-Host "Building $name ($Configuration)..." -ForegroundColor Cyan
     dotnet build $target -c $Configuration --no-restore -nologo -v q @Scope
     if ($LASTEXITCODE -ne 0) { throw "dotnet build of $name failed with exit code $LASTEXITCODE" }

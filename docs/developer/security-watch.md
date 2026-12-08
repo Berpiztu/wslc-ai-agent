@@ -18,7 +18,15 @@ scripts do not.
 ## Before a build
 
 The build asks first: `status/wslc-ai-agent.json`, for the branch it is on
-(or the release tag, on a release's build on GitHub).
+(or the release tag, on a release's build on GitHub). `build.ps1`,
+`build-client-installer.ps1` and `build-client-apk.ps1` restore before they
+ask, as their build restores, and build after: the list is read from what
+the restores leave, so it has to be this build's. Asked before restoring, it
+was the last restore's on the machine, the client's with Android or without
+it, and a build that restored the client the other way sent a second list at
+its end. `build-agent-installer.ps1` and `build-wslc-compose.ps1` restore no
+client, which is what changed the list, and ask as before. On
+GitHub Actions a build only asks: it sends no list, first or last.
 
 On `main` and `develop` the build is judged on the libraries it uses: when
 the list security-watch holds is not this checkout's (a package or the SDK
