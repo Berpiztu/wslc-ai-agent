@@ -32,7 +32,7 @@
       4. Commits the two files, tags v<agent version> and pushes both.
       5. GitHub Actions sees the tag and builds the agent installer
          (-Release), the Windows client installer and the APK at exactly the
-         release's versions, then creates the GitHub release with the three
+         release's versions, side by side, then creates the GitHub release with the three
          installers and the two defaults files. Nothing is uploaded from this
          machine. A failed build leaves the tag without a release: fix it and
          run the workflow again on the tag.
@@ -286,7 +286,7 @@ if ($LASTEXITCODE -ne 0) { throw "git push of $tag failed with exit code $LASTEX
 if (-not $Local) {
     $repository = (gh repo view --json nameWithOwner --jq .nameWithOwner 2>$null)
     Write-Host ""
-    Write-Host "Release $tag committed, tagged and pushed. GitHub Actions builds the installers and publishes the release (about 20 minutes):" -ForegroundColor Green
+    Write-Host "Release $tag committed, tagged and pushed. GitHub Actions builds the installers and publishes the release:" -ForegroundColor Green
     Write-Host "  https://github.com/$repository/actions/workflows/release.yml"
     return
 }

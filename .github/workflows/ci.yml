@@ -17,6 +17,13 @@ concurrency:
 # workloads to install; the MAUI client has a build of its own (client.yml).
 jobs:
   build:
+    # A release's own commit (deploy-release.ps1: "Release 1.2.3 (client …",
+    # "Preview …") is built by release.yml, its installers from it: built here
+    # as well, it was the same work again beside it.
+    if: >-
+      github.event_name != 'push' ||
+      !((startsWith(github.event.head_commit.message, 'Release ') || startsWith(github.event.head_commit.message, 'Preview '))
+        && contains(github.event.head_commit.message, ' (client '))
     runs-on: windows-latest
     defaults:
       run:

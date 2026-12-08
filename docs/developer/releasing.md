@@ -109,12 +109,12 @@ yourself, above the last release and every local build:
 
 Then it commits the two version files, tags `v<agent version>` and pushes
 the commit and the tag; nothing is built or uploaded from this machine.
-**GitHub Actions** sees the tag (`.github/workflows/release.yml`) and, in
-about 20 minutes:
+**GitHub Actions** sees the tag (`.github/workflows/release.yml`) and:
 
 1. Builds `wslc-ai-agent.msi` (with `-Release`: its wizard offers
    `C:\Berpiztu\wslc-ai-agent` as the package folder), `wslc-ai-client.msi`
-   and `wslc-ai-client.apk`, at exactly the versions the tag's commit carries.
+   and `wslc-ai-client.apk`, at exactly the versions the tag's commit carries,
+   side by side, one job each.
 2. Creates the GitHub release with the three installers and the two defaults
    files. Its page opens with what the version brings, when the repository
    says it ([below](#what-the-releases-page-says)), and ends with the list
@@ -123,7 +123,12 @@ about 20 minutes:
 
 A failed build leaves the tag without a release: fix what failed, then run
 the workflow again on the tag (Actions → Release → Run workflow, the tag as
-the branch).
+the branch). Run on a branch instead, it is a trial: the three installers are
+built as a release builds them and kept as the run's artifacts for a week,
+and nothing is published.
+
+CI and Client do not build the release's own commit (`Release 1.2.3 (client …`,
+`Preview …`): the release builds it.
 
 ### What the release's page says
 
