@@ -11,6 +11,8 @@ namespace WslcAgent.Server.Containers;
 /// What the details view and the recreate flow read from
 /// <c>wslc container inspect</c>: the header fields, the mounts and the
 /// launch fields the container was created with, in one place for both.
+/// <paramref name="RestartCount"/> is how many times wslc restarted it under
+/// its own restart policy (3.1 on), which the form carries.
 /// </summary>
 public sealed record ContainerInspection(
     string Id,
@@ -23,7 +25,8 @@ public sealed record ContainerInspection(
     string Created,
     IReadOnlyList<MountInfo> Mounts,
     ContainerLaunchRequest Form,
-    string Json)
+    string Json,
+    int RestartCount = 0)
 {
     private static readonly string[] BuiltInStateNames = ["unknown", "created", "running", "exited", "deleted"];
 
@@ -73,6 +76,7 @@ public sealed record ContainerInspection(
             NetworkAliases = Aliases(networkSettings, id, name, config.GetString("Hostname")),
             ConnectNetworks = ExtraNetworks(networkSettings, network),
             StopTimeout = FirstNumber(config, hostConfig, "StopTimeout"),
+            RestartPolicy = WslcRestartPolicy(hostConfig),
             Start = stateName == "running",
         };
 
@@ -87,7 +91,17 @@ public sealed record ContainerInspection(
             Created: root.GetString("Created"),
             Mounts: mounts,
             Form: form,
-            Json: JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true }));
+            Json: JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true }),
+            RestartCount: Prop(root, "RestartCount", out var restarts) && restarts.ValueKind == JsonValueKind.Number ? restarts.GetInt32() : 0);
+    }
+
+    /// <summary><c>HostConfig.RestartPolicy</c> as <c>--restart</c> takes it (<c>on-failure:2</c>); <c>no</c> when it says none.</summary>
+    private static string WslcRestartPolicy(JsonElement hostConfig)
+    {
+        var policy = Child(hostConfig, "RestartPolicy");
+        var retries = Prop(policy, "MaximumRetryCount", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : 0;
+        var own = RestartPolicyInfo.OfWslc(policy.GetString("Name"), retries);
+        return own.Length > 0 ? own : RestartPolicyInfo.No;
     }
 
     /// <summary>

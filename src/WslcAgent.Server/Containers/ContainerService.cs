@@ -240,8 +240,10 @@ public sealed partial class ContainerService(
         // The new image is checked before the container is touched: refused, the container runs on as it
         // was. Its own restore below is not checked, since it is what was already running.
         var said = await security.GuardLaunchAsync(request.Image, cancellationToken);
-        var previousPolicy = policies.Get(id);
+        var previousPolicy = PolicyOf(snapshot);
         var launch = request with { RestartPolicy = request.RestartPolicy.Length == 0 ? previousPolicy.Policy : request.RestartPolicy };
+        var wslcRestarts = await WslcVersion.KeepsRestartPoliciesAsync(wslc, cancellationToken);
+        RestartPolicyFor(launch, wslcRestarts);
         // Public names that cannot be applied fail here, before the container is
         // touched: a save that fails changes nothing.
         await publishing.ValidateRowsAsync(TargetOf(request, snapshot.Name), request, cancellationToken);
@@ -255,7 +257,7 @@ public sealed partial class ContainerService(
             logger.LogInformation("recreate: stop of {Container} skipped: {Message}", id, ex.Message);
         }
 
-        await RehearseAsync(id, snapshot, launch, cancellationToken);
+        await RehearseAsync(id, snapshot, launch, wslcRestarts, cancellationToken);
 
         await wslc.RunAsync(["container", "rm", "--force", id], cancellationToken: cancellationToken);
         policies.Remove(id);
@@ -285,14 +287,14 @@ public sealed partial class ContainerService(
     /// networks) and removed again. When that fails the container, still there,
     /// is started again if it was running, and the error says nothing changed.
     /// </summary>
-    private async Task RehearseAsync(string id, ContainerInspection snapshot, ContainerLaunchRequest request, CancellationToken cancellationToken)
+    private async Task RehearseAsync(string id, ContainerInspection snapshot, ContainerLaunchRequest request, bool wslcRestarts, CancellationToken cancellationToken)
     {
         var name = RehearsalName(snapshot.Name.Length > 0 ? snapshot.Name : id);
         var rehearsal = request with { Name = name, PublicNames = [] };
         await RemoveQuietlyAsync(name, cancellationToken);
         try
         {
-            await RunOrCreateAsync(rehearsal, request.Start, cancellationToken);
+            await RunOrCreateAsync(rehearsal, request.Start, wslcRestarts, cancellationToken);
         }
         catch (WslcException failure)
         {
@@ -338,7 +340,7 @@ public sealed partial class ContainerService(
     public async Task<ContainerDetails> DetailsAsync(string container, CancellationToken cancellationToken = default)
     {
         var inspection = await InspectAsync(WslcArgs.Require(container, "container"), cancellationToken);
-        var policy = policies.Get(inspection.Name.Length > 0 ? inspection.Name : inspection.Id);
+        var policy = PolicyOf(inspection);
         return new ContainerDetails(
             inspection.Id, inspection.Name, inspection.Image, inspection.State, inspection.IsRunning, inspection.Ports, inspection.Created,
             inspection.Mounts, inspection.Form with { RestartPolicy = policy.Policy, PublicNames = publishing.RowsOf(inspection.Name) }, policy, inspection.Json, publications.ForContainer(inspection.Name),
@@ -409,21 +411,53 @@ public sealed partial class ContainerService(
         return new ContainerLogs(text);
     }
 
-    public RestartPolicyInfo GetRestartPolicy(string container) => policies.Get(WslcArgs.Require(container, "container"));
+    public async Task<RestartPolicyInfo> GetRestartPolicyAsync(string container, CancellationToken cancellationToken = default) =>
+        PolicyOf(await InspectAsync(WslcArgs.Require(container, "container"), cancellationToken));
 
+    /// <summary>
+    /// The agent's own policy, enrolled or not. A container that carries wslc's
+    /// own keeps it: wslc has no <c>container update</c>, so it changes only by
+    /// recreating the container, and one of the agent's beside it would restart
+    /// it twice.
+    /// </summary>
     public async Task<RestartPolicyInfo> SetRestartPolicyAsync(string container, string policy, CancellationToken cancellationToken = default)
     {
         var inspection = await InspectAsync(WslcArgs.Require(container, "container"), cancellationToken);
+        if (PolicyOf(inspection) is { Native: true } native)
+        {
+            return native.Policy == policy
+                ? native
+                : throw new InvalidOperationException(
+                    $"{inspection.Name}'s restart policy is wslc's own, {native.Policy}, set when it was made: change it in View & edit, which recreates the container.");
+        }
+
         policies.Set(inspection.Name, inspection.Id, policy, inspection.IsRunning ? RestartPolicyInfo.Running : RestartPolicyInfo.Stopped);
         return policies.Get(inspection.Name.Length > 0 ? inspection.Name : inspection.Id);
     }
 
-    /// <summary>Create or run with the extra networks, then enrol the restart policy and publish the names.</summary>
+    /// <summary>The policy the agent keeps for the container, else the one wslc keeps on it (3.1 on), else none.</summary>
+    private RestartPolicyInfo PolicyOf(ContainerInspection inspection)
+    {
+        var kept = policies.Get(inspection.Name.Length > 0 ? inspection.Name : inspection.Id);
+        var own = inspection.Form.RestartPolicy;
+        return kept.Enrolled || own is "" or RestartPolicyInfo.No
+            ? kept
+            : new RestartPolicyInfo(own, inspection.IsRunning ? RestartPolicyInfo.Running : RestartPolicyInfo.Stopped, false, Native: true, RestartCount: inspection.RestartCount);
+    }
+
+    /// <summary>
+    /// Create or run with the extra networks, then publish the names. The
+    /// restart policy goes on the container when this machine's wslc keeps it
+    /// (3.1 on), and the agent lets go of any it kept under the name; before,
+    /// the agent enrols it.
+    /// </summary>
     private async Task<ContainerCreated> LaunchAsync(ContainerLaunchRequest request, bool start, CancellationToken cancellationToken)
     {
         await publishing.ValidateRowsAsync(request.Name.Trim(), request, cancellationToken);
-        var created = await RunOrCreateAsync(request, start, cancellationToken);
-        policies.Set(request.Name, created.Id, request.RestartPolicy.Length == 0 ? RestartPolicyInfo.No : request.RestartPolicy,
+        var wslcRestarts = await WslcVersion.KeepsRestartPoliciesAsync(wslc, cancellationToken);
+        var policy = RestartPolicyFor(request, wslcRestarts);
+        var created = await RunOrCreateAsync(request with { RestartPolicy = policy }, start, wslcRestarts, cancellationToken);
+        policies.Set(request.Name, created.Id, wslcRestarts ? RestartPolicyInfo.No : policy,
             start ? RestartPolicyInfo.Running : RestartPolicyInfo.Stopped);
         // The names after the container exists: the store's rows against the form's,
         // the difference published or unpublished, the proxy restarted if the map moved.
@@ -431,12 +465,26 @@ public sealed partial class ContainerService(
         return created;
     }
 
+    /// <summary>The request's restart policy, <c>no</c> when it names none; one this machine's wslc and the agent cannot keep stops the launch before anything is touched.</summary>
+    private static string RestartPolicyFor(ContainerLaunchRequest request, bool wslcRestarts)
+    {
+        var policy = request.RestartPolicy.Length == 0 ? RestartPolicyInfo.No : request.RestartPolicy;
+        if (wslcRestarts ? RestartPolicyInfo.IsWslcPolicy(policy) : RestartPolicyInfo.IsKnown(policy))
+        {
+            return policy;
+        }
+
+        throw new ArgumentException(RestartPolicyInfo.IsWslcPolicy(policy)
+            ? $"Restart policy {policy} needs wslc {WslcVersion.RestartPolicies} or later: update WSL (wsl --update), or choose no, unless-stopped or always."
+            : $"'{policy}' is not a restart policy: no, unless-stopped, always or on-failure[:N].");
+    }
+
     /// <summary><c>run</c> or <c>create</c>, then the extra networks: what a rehearsal and the real launch share. A failure says which fields it is about.</summary>
-    private async Task<ContainerCreated> RunOrCreateAsync(ContainerLaunchRequest request, bool start, CancellationToken cancellationToken)
+    private async Task<ContainerCreated> RunOrCreateAsync(ContainerLaunchRequest request, bool start, bool wslcRestarts, CancellationToken cancellationToken)
     {
         try
         {
-            var args = start ? LaunchArgs.Run(request) : LaunchArgs.Create(request);
+            var args = start ? LaunchArgs.Run(request, wslcRestarts) : LaunchArgs.Create(request, wslcRestarts);
             var result = await wslc.RunAsync(args, start ? RunTimeout : null, cancellationToken);
             var id = ContainerIdFrom(result.Stdout);
             var notes = await ConnectExtraNetworksAsync(TargetOf(request, id), request.ConnectNetworks, cancellationToken);
@@ -632,7 +680,8 @@ public sealed partial class ContainerService(
             Platform: platform,
             Project: project,
             Service: service,
-            ImageVersion: ImageVersionLabel().Match(labels).Groups["value"].Value.Trim());
+            ImageVersion: ImageVersionLabel().Match(labels).Groups["value"].Value.Trim(),
+            RestartPolicy: WslcRestartPolicy(labels));
     }
 
     /// <summary>The version an image says it is, among the labels its container carries (<c>key=value</c> joined by commas).</summary>
@@ -655,61 +704,67 @@ public sealed partial class ContainerService(
                 .ToList();
         }
 
-        var start = labels.IndexOf(MetadataLabel, StringComparison.Ordinal);
-        if (start < 0)
+        if (Metadata(labels) is not { } v1 || !v1.TryGetProperty("Ports", out var list) || list.ValueKind != JsonValueKind.Array)
         {
             return [];
         }
 
-        var json = ExtractJsonObject(labels, start + MetadataLabel.Length);
-        if (json is null)
-        {
-            return [];
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("V1", out var v1) || !v1.TryGetProperty("Ports", out var list) || list.ValueKind != JsonValueKind.Array)
-            {
-                return [];
-            }
-
-            return list.EnumerateArray()
-                .Select(binding => PortText.Display(binding.GetString("HostPort"), binding.GetString("ContainerPort")))
-                .Distinct()
-                .ToList();
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
+        return list.EnumerateArray()
+            .Select(binding => PortText.Display(binding.GetString("HostPort"), binding.GetString("ContainerPort")))
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>The metadata label's <c>Flags</c> bit WSLC sets for <c>--gpus all</c>.</summary>
     private const int GpusFlag = 2;
 
     /// <summary>Whether the metadata label (<c>{"V1":{"Flags":…}}</c>) says the container has every GPU.</summary>
-    internal static bool HasGpus(string labels)
+    internal static bool HasGpus(string labels) =>
+        Metadata(labels) is { } v1
+        && v1.TryGetProperty("Flags", out var flags)
+        && flags.ValueKind == JsonValueKind.Number
+        && (flags.GetInt32() & GpusFlag) != 0;
+
+    /// <summary>The metadata label's <c>RestartPolicy</c> numbers (wslc 3.1 on), in the order of wslc's own enum: 0 is <c>no</c>.</summary>
+    private static readonly string[] WslcRestartPolicies = [RestartPolicyInfo.No, RestartPolicyInfo.Always, RestartPolicyInfo.OnFailure, RestartPolicyInfo.UnlessStopped];
+
+    /// <summary>
+    /// wslc's own restart policy as the metadata label says it
+    /// (<c>{"V1":{"RestartPolicy":2,"RestartPolicyMaximumRetryCount":4}}</c> is
+    /// <c>on-failure:4</c>), so the list shows it without an inspect a container;
+    /// empty for <c>no</c>, for an older wslc and for a number it does not know.
+    /// </summary>
+    internal static string WslcRestartPolicy(string labels)
+    {
+        if (Metadata(labels) is not { } v1
+            || !v1.TryGetProperty("RestartPolicy", out var policy) || policy.ValueKind != JsonValueKind.Number
+            || policy.GetInt32() is var number && (number < 0 || number >= WslcRestartPolicies.Length))
+        {
+            return "";
+        }
+
+        var retries = v1.TryGetProperty("RestartPolicyMaximumRetryCount", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : 0;
+        return RestartPolicyInfo.OfWslc(WslcRestartPolicies[number], retries);
+    }
+
+    /// <summary>The <c>V1</c> object of the <c>com.microsoft.wsl.container.metadata</c> label among a row's labels; null when there is none or it is not JSON.</summary>
+    private static JsonElement? Metadata(string labels)
     {
         var start = labels.IndexOf(MetadataLabel, StringComparison.Ordinal);
         var json = start < 0 ? null : ExtractJsonObject(labels, start + MetadataLabel.Length);
         if (json is null)
         {
-            return false;
+            return null;
         }
 
         try
         {
             using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("V1", out var v1)
-                && v1.TryGetProperty("Flags", out var flags)
-                && flags.ValueKind == JsonValueKind.Number
-                && (flags.GetInt32() & GpusFlag) != 0;
+            return doc.RootElement.TryGetProperty("V1", out var v1) && v1.ValueKind == JsonValueKind.Object ? v1.Clone() : null;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 

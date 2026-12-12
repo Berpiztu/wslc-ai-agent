@@ -99,9 +99,9 @@ public sealed partial class LaunchChecks(
             findings.Error(LaunchFields.StopTimeout, $"'{request.StopTimeout}' is not a stop timeout: seconds, 0 immediate, -1 never.");
         }
 
-        if (request.RestartPolicy.Length > 0 && !RestartPolicyInfo.IsKnown(request.RestartPolicy))
+        if (request.RestartPolicy.Length > 0 && !RestartPolicyInfo.IsWslcPolicy(request.RestartPolicy))
         {
-            findings.Error(LaunchFields.RestartPolicy, $"'{request.RestartPolicy}' is not a restart policy: no, unless-stopped or always.");
+            findings.Error(LaunchFields.RestartPolicy, $"'{request.RestartPolicy}' is not a restart policy: no, unless-stopped, always or on-failure[:N].");
         }
 
         if (!request.NoHealthcheck)
@@ -275,7 +275,9 @@ public sealed partial class LaunchChecks(
     /// </summary>
     private async Task AgainstWslcAsync(ContainerLaunchRequest request, Findings findings, CancellationToken cancellationToken)
     {
-        if (request.CapAdd.Count == 0 && request.CapDrop.Count == 0)
+        var capabilities = request.CapAdd.Count > 0 || request.CapDrop.Count > 0;
+        var onFailure = RestartPolicyInfo.IsOnFailure(request.RestartPolicy);
+        if (!capabilities && !onFailure)
         {
             return;
         }
@@ -287,14 +289,25 @@ public sealed partial class LaunchChecks(
         }
         catch (Exception ex) when (ex is WslcException or WslcNotFoundException or TimeoutException)
         {
-            findings.Warn(LaunchFields.General, $"Could not check the wslc version against the capabilities: {ex.Message}");
+            findings.Warn(LaunchFields.General, $"Could not check the wslc version against what only a newer one takes: {ex.Message}");
             return;
         }
 
-        if (WslcVersion.Parse(said) is { } version && version < TakesCapabilities)
+        if (WslcVersion.Parse(said) is not { } version)
+        {
+            return;
+        }
+
+        if (capabilities && version < TakesCapabilities)
         {
             findings.Error(request.CapAdd.Count > 0 ? LaunchFields.CapAdd : LaunchFields.CapDrop,
                 $"This machine's wslc is {said}, and capabilities need {TakesCapabilities} or later. Update WSL (wsl --update), or leave them empty.");
+        }
+
+        if (onFailure && version < WslcVersion.RestartPolicies)
+        {
+            findings.Error(LaunchFields.RestartPolicy,
+                $"This machine's wslc is {said}, and the restart policy {request.RestartPolicy} needs {WslcVersion.RestartPolicies} or later. Update WSL (wsl --update), or choose no, unless-stopped or always.");
         }
     }
 

@@ -1233,23 +1233,25 @@ public static partial class ComposeReader
                 return RestartPolicyInfo.No;
             }
 
-            if (RestartPolicyInfo.IsKnown(policy))
+            if (RestartPolicyInfo.IsWslcPolicy(policy))
             {
-                // WSLC restarts nothing: the agent does. A policy the file asks for is not taken as
-                // written, then, but turned into something of the agent's, and said so.
+                // WSLC keeps a restart policy itself from 3.1; before, the agent keeps the three it
+                // knows, and a project leaves on-failure out on that wslc. Either way it is said.
                 if (policy == RestartPolicyInfo.No)
                 {
                     Mark(at, ComposeLine.Ok);
                 }
                 else
                 {
-                    Converted(at, "restarted by the agent, since WSLC has no restart policy");
+                    Converted(at, RestartPolicyInfo.IsKnown(policy)
+                        ? "restarted by WSLC from 3.1, by the agent before"
+                        : "restarted by WSLC from 3.1; an older WSLC leaves it out");
                 }
 
                 return policy;
             }
 
-            Unsupported(at, $"{service}: restart {policy} (the agent keeps no, unless-stopped and always)", "the agent keeps no, unless-stopped and always");
+            Unsupported(at, $"{service}: restart {policy} (no, unless-stopped, always and on-failure[:N] are taken)", "no, unless-stopped, always and on-failure[:N] are taken");
             return RestartPolicyInfo.No;
         }
 

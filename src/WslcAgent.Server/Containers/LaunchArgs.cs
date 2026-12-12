@@ -7,22 +7,21 @@ namespace WslcAgent.Server.Containers;
 
 /// <summary>
 /// <c>wslc container run|create</c> argument lists from the launch fields, in
-/// a fixed flag order. The restart policy is left to
-/// <see cref="RestartPolicyStore"/>, never wslc 3.0.5's <c>--restart</c>:
-/// that one is fixed at create, so changing it means recreating the container
-/// (docs/api-v1.md).
+/// a fixed flag order. The restart policy goes as <c>--restart</c> when this
+/// machine's <c>wslc</c> keeps it itself (<see cref="WslcVersion.RestartPolicies"/>);
+/// before that it is left to <see cref="RestartPolicyStore"/> (docs/api-v1.md).
 /// </summary>
 public static class LaunchArgs
 {
-    /// <summary><c>container run --detach OPTIONS image [command…]</c>.</summary>
-    public static List<string> Run(ContainerLaunchRequest request) =>
-        Build(["container", "run", "--detach"], request);
+    /// <summary><c>container run --detach OPTIONS image [command…]</c>; with <paramref name="wslcRestarts"/>, the restart policy among the options.</summary>
+    public static List<string> Run(ContainerLaunchRequest request, bool wslcRestarts = false) =>
+        Build(["container", "run", "--detach"], request, wslcRestarts);
 
-    /// <summary><c>container create OPTIONS image [command…]</c>.</summary>
-    public static List<string> Create(ContainerLaunchRequest request) =>
-        Build(["container", "create"], request);
+    /// <summary><c>container create OPTIONS image [command…]</c>; with <paramref name="wslcRestarts"/>, the restart policy among the options.</summary>
+    public static List<string> Create(ContainerLaunchRequest request, bool wslcRestarts = false) =>
+        Build(["container", "create"], request, wslcRestarts);
 
-    private static List<string> Build(List<string> args, ContainerLaunchRequest request)
+    private static List<string> Build(List<string> args, ContainerLaunchRequest request, bool wslcRestarts)
     {
         var image = WslcArgs.Require(request.Image, "image");
         var volumes = ResolveVolumes(request);
@@ -64,7 +63,8 @@ public static class LaunchArgs
         args.Option("--label", LaunchMemo.Of(request))
             .Option("--user", request.User)
             .Option("--stop-signal", request.StopSignal)
-            .Option("--stop-timeout", request.StopTimeout);
+            .Option("--stop-timeout", request.StopTimeout)
+            .Option("--restart", wslcRestarts && request.RestartPolicy != RestartPolicyInfo.No ? request.RestartPolicy : "");
         if (request.NoHealthcheck)
         {
             args.Flag("--no-healthcheck", true);

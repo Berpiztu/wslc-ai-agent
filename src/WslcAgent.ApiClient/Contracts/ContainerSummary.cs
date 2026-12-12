@@ -18,7 +18,7 @@ namespace WslcAgent.ApiClient.Contracts;
 /// <param name="MemUsage">Memory usage as printed (<c>885.1MiB / 7.6GiB</c>), empty when unknown.</param>
 /// <param name="MemPercent">Memory usage percent as printed, empty when unknown.</param>
 /// <param name="DiskIo">Block I/O as printed (<c>1.2MB / 0B</c>), empty when unknown.</param>
-/// <param name="RestartPolicy">Dashboard restart policy (<c>always</c>, <c>unless-stopped</c>), empty when none.</param>
+/// <param name="RestartPolicy">Restart policy: the agent's (<c>always</c>, <c>unless-stopped</c>), else wslc's own from the row's metadata label (wslc 3.1 on, <c>on-failure:N</c> too); empty when none.</param>
 /// <param name="Publications">The public names this container's ports are published on, from the agent's store; null when it has none.</param>
 /// <param name="NetIo">Network I/O as printed (<c>3.1kB / 2.2kB</c>, received / sent), empty when unknown.</param>
 /// <param name="DiskIoBytes">Block I/O read and written together, in bytes: the card's Disk dial and its share of every container's.</param>

@@ -201,7 +201,7 @@ public static class ContainerTools
     }
 
     [McpServerTool(Name = "set_restart_policy")]
-    [Description("Set the agent-owned restart policy of a container: no, unless-stopped or always. The agent starts enrolled containers when it starts.")]
+    [Description("Set the restart policy the agent keeps for a container: no, unless-stopped or always. The agent starts enrolled containers when it starts. A container made with wslc 3.1 or later carries wslc's own policy instead (on-failure[:N] too), set when it was made: that one changes only by recreating the container with another restart policy.")]
     public static Task<RestartPolicyInfo> SetRestartPolicy(
         IContainerService containers,
         [Description("Container name or id.")] string container,

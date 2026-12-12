@@ -20,4 +20,28 @@ public static class WslcVersion
     /// <summary>The number in what the CLI said, any suffix left out; null when there is none.</summary>
     public static Version? Parse(string said) =>
         Version.TryParse(said.Split('-', '+', ' ')[0], out var version) ? version : null;
+
+    /// <summary>
+    /// The first <c>wslc</c> whose own restart policy the agent uses: <c>--restart</c> with
+    /// <c>no</c>, <c>always</c>, <c>unless-stopped</c> and <c>on-failure[:N]</c>, kept in the
+    /// VM with a restart count. 3.0.5 took <c>no</c> and <c>always</c> only.
+    /// </summary>
+    public static readonly Version RestartPolicies = new(3, 1, 0);
+
+    /// <summary>
+    /// Whether this machine's <c>wslc</c> keeps restart policies itself. One that
+    /// does not say its version is taken for one that keeps none: the agent
+    /// keeps the policy, as it did before.
+    /// </summary>
+    public static async Task<bool> KeepsRestartPoliciesAsync(IWslcRunner wslc, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Parse(await ReadAsync(wslc, cancellationToken)) is { } version && version >= RestartPolicies;
+        }
+        catch (Exception failed) when (failed is WslcException or TimeoutException)
+        {
+            return false;
+        }
+    }
 }

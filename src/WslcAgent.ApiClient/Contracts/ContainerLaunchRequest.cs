@@ -49,7 +49,11 @@ public sealed record ContainerLaunchRequest
 
     public string User { get; init; } = "";
 
-    /// <summary>Agent-owned restart policy: <c>no</c>, <c>unless-stopped</c> or <c>always</c>. Not a CLI flag.</summary>
+    /// <summary>
+    /// Restart policy: <c>no</c>, <c>unless-stopped</c> or <c>always</c>, kept by the agent;
+    /// with wslc 3.1 or later, wslc's own <c>--restart</c>, set when the container is made,
+    /// which also takes <c>on-failure</c> and <c>on-failure:N</c>.
+    /// </summary>
     public string RestartPolicy { get; init; } = "no";
 
     /// <summary>
@@ -143,21 +147,42 @@ public sealed record ContainerLaunchRequest
 /// <param name="ImageWarnings">Those of <paramref name="Notes"/> that are the image check's: the container was made from an image with known vulnerabilities, and is said in the warning colour. Null from an agent too old to say, and when there are none.</param>
 public sealed record ContainerCreated(string Id, IReadOnlyList<string> Notes, IReadOnlyList<string>? ImageWarnings = null);
 
-/// <summary>Agent-owned restart policy of one container.</summary>
-/// <param name="Policy"><c>no</c>, <c>unless-stopped</c> or <c>always</c>.</param>
-/// <param name="Desired"><c>running</c> or <c>stopped</c>: what the user last asked for.</param>
-/// <param name="Enrolled">False when the policy is <c>no</c> (nothing stored).</param>
-public sealed record RestartPolicyInfo(string Policy, string Desired, bool Enrolled)
+/// <summary>Restart policy of one container: the one the agent keeps, or wslc's own (3.1 on).</summary>
+/// <param name="Policy"><c>no</c>, <c>unless-stopped</c> or <c>always</c>; wslc's own may also be <c>on-failure</c> or <c>on-failure:N</c>.</param>
+/// <param name="Desired"><c>running</c> or <c>stopped</c>: what the user last asked for; for wslc's own, the state it is in.</param>
+/// <param name="Enrolled">True when the agent keeps the policy (<c>restart-policies.json</c>); false for <c>no</c> and for wslc's own.</param>
+/// <param name="Native">The policy is wslc's own, set on the container when it was made (wslc 3.1 on): wslc restarts it, not the agent, and changing it means recreating the container.</param>
+/// <param name="RestartCount">How many times wslc restarted the container under its own policy, as its inspect says; 0 for the agent's.</param>
+public sealed record RestartPolicyInfo(string Policy, string Desired, bool Enrolled, bool Native = false, int RestartCount = 0)
 {
     public const string No = "no";
     public const string UnlessStopped = "unless-stopped";
     public const string Always = "always";
+    public const string OnFailure = "on-failure";
     public const string Running = "running";
     public const string Stopped = "stopped";
 
     public static readonly RestartPolicyInfo None = new(No, Stopped, false);
 
+    /// <summary>A policy the agent keeps itself: <c>no</c>, <c>unless-stopped</c> or <c>always</c>.</summary>
     public static bool IsKnown(string policy) => policy is No or UnlessStopped or Always;
+
+    /// <summary>A policy wslc 3.1 or later takes in <c>--restart</c>: the agent's three, and <c>on-failure</c> with or without a limit of retries.</summary>
+    public static bool IsWslcPolicy(string policy) => IsKnown(policy) || IsOnFailure(policy);
+
+    /// <summary><c>on-failure</c>, or <c>on-failure:N</c> with N a whole number.</summary>
+    public static bool IsOnFailure(string policy) =>
+        policy == OnFailure
+        || (policy.StartsWith(OnFailure + ":", StringComparison.Ordinal)
+            && int.TryParse(policy.AsSpan(OnFailure.Length + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _));
+
+    /// <summary>A policy as wslc's inspect gives it (<c>Name</c>, <c>MaximumRetryCount</c>), written as <c>--restart</c> takes it; empty for none.</summary>
+    public static string OfWslc(string name, int maximumRetryCount) => name switch
+    {
+        OnFailure when maximumRetryCount > 0 => $"{OnFailure}:{maximumRetryCount}",
+        OnFailure or UnlessStopped or Always => name,
+        _ => "",
+    };
 }
 
 /// <summary>Body of <c>POST /api/v1/containers/{id}/update-image</c>.</summary>

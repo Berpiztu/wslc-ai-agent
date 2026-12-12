@@ -24,6 +24,7 @@ versionCode is the client's version as one number (`1.0.18` is `100018000`,
 | A patch | `1.6.1.4` | `.\deploy-release.ps1`: the next fourth part after every build |
 | A release for a WSL preview | `1.6.4` | `-Version 1.6.4`: WSL 3.0.4's patch number as the third part |
 | Its patches | `1.6.4.1`, `1.6.4.2`… | `.\deploy-release.ps1`, as any patch |
+| A release for a new WSL minor's preview | `1.11.0` | `-Version 1.11.0`: WSL 3.1.0 is a `.0`, so the agent's next minor |
 | `develop` made official | `1.7.0` | `-Version 1.7.0` on `main`: the next minor, when `develop` goes to `main` or its WSL is made official |
 
 Local builds and patches share the fourth part as one counter, so a patch is
@@ -33,7 +34,10 @@ between were local builds, never published. The third part of a release for
 a WSL preview says which preview it was made for: on `develop`, while its
 version is still `main`'s, the script asks for `-Version` rather than make a
 patch of the official release a preview; a WSL preview whose patch
-number would not be above the last release (a `.0`) is decided when it comes.
+number would not be above the last release (a `.0`, the first preview of a
+new WSL minor) takes the agent's next minor instead: WSL 3.1.0 made
+`1.11.0`, when the official release was `1.10.0.7`. That `develop` made
+official then takes the minor after it (`1.12.0`).
 
 ## Branches
 

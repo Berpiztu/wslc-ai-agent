@@ -151,7 +151,7 @@ public static class ContainerEndpoints
         MapFiles(group);
         MapBackupStarts(group);
 
-        group.MapGet("/{container}/restart-policy", (string container, IContainerService containers) => containers.GetRestartPolicy(container))
+        group.MapGet("/{container}/restart-policy", (string container, IContainerService containers, CancellationToken ct) => containers.GetRestartPolicyAsync(container, ct))
             .WithName("GetRestartPolicy");
 
         group.MapPut("/{container}/restart-policy", (string container, SetRestartPolicyRequest request, IContainerService containers, CancellationToken ct) =>

@@ -161,7 +161,7 @@ public static partial class RunCommandLine
                 // WSLC passes every GPU or none: a device list is named, not taken as all.
                 case "--gpus" when value == "all": gpus = true; break;
                 case "--gpus": unsupported.Add($"--gpus {value}"); break;
-                case "--restart" when RestartPolicyInfo.IsKnown(value): restart = value; break;
+                case "--restart" when RestartPolicyInfo.IsWslcPolicy(value): restart = value; break;
                 case "--restart": unsupported.Add($"{flag} {value}"); break;
                 case "--stop-timeout": stopTimeout = value; break;
                 case "--health-cmd": healthCmd = value; break;

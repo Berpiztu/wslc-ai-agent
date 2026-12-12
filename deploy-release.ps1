@@ -51,8 +51,9 @@
 .PARAMETER Version
     The release's version for the agent and the client, x.y.z or x.y.z.w:
     a preview of WSL takes its patch number as the third part (WSL 3.0.4
-    makes 1.6.4), WSL going official the next minor (1.7.0). It has to be
-    above the last release and every local build made here.
+    makes 1.6.4), the first preview of a new WSL minor the agent's next minor
+    (WSL 3.1.0 makes 1.11.0), WSL going official the next minor (1.7.0). It
+    has to be above the last release and every local build made here.
 .PARAMETER Local
     Build the installers here and leave GitHub Actions out of it.
 .PARAMETER Publish
@@ -109,7 +110,7 @@ function Get-ReleaseVersions {
         # is still the official one, a patch would carry its number into the
         # previews (1.6.1.3), so the first preview names WSL's (1.6.4).
         if ($preview -and (ConvertTo-WslcAgentComparableVersion $agentNow) -eq (ConvertTo-WslcAgentComparableVersion (Get-OfficialVersion))) {
-            throw "develop is still at $agentNow, the official release: the first preview after it takes the WSL preview's patch number, .\deploy-release.ps1 -Version x.y.N (WSL 3.0.4 makes 1.6.4). Its patches then need no -Version. Nothing was committed, merged or pushed."
+            throw "develop is still at $agentNow, the official release: the first preview after it takes the WSL preview's patch number, .\deploy-release.ps1 -Version x.y.N (WSL 3.0.4 makes 1.6.4), or the next minor for a new WSL minor's first preview (WSL 3.1.0 makes 1.11.0). Its patches then need no -Version. Nothing was committed, merged or pushed."
         }
         # One release, one number: the agent and the client both take the
         # higher of their two next versions, so neither is ever a step behind

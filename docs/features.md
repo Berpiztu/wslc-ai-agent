@@ -22,7 +22,7 @@ agents alike.
   - Pull, build, tag, push, save, import and load images; create and prune everything
   - Back up a volume to a `.tar.gz`, or any of a container's parts (its configuration, its image, its volumes), or a project whole (its Compose file and each of its containers' backup, kept in that container's own folder), and restore them, into the same one or a new one on another machine, in the background, with a history of backups for each
   - Live stats, a live network map, per-session disk usage and VHDX compaction
-  - Restart policies enforced by the agent itself
+  - Restart policies: WSLC's own from 3.1 (on failure too), kept by the agent itself before
 - **Manage from anywhere, you or your AI agents**: not only the WSLC machine, its containers too
   - Your AI agents (Claude, Hermes, OpenClaw, etc.) connect from wherever they run, over MCP with an API token, and manage it as you would
   - Reach the agent from a phone, another PC or the internet: login or API token, SSH tunnels to a VPS
@@ -321,8 +321,11 @@ publishing and cleaning up need them on.
 - **Details page**: logs, the editable form, the raw inspect JSON, bind
   mounts, a shell, files and live stats, one tab each, with Back through them.
 - **Live stats**: CPU, memory, disk and network charts, sampled every 1.5 s.
-- **Restart policies** (no, unless stopped, always) kept by the agent, which
-  brings containers back when it starts and when a session starts.
+- **Restart policies** (no, unless stopped, always, and on failure with
+  WSLC 3.1): from WSLC 3.1 the container carries WSLC's own, set when it is
+  made, and the list and the details show it with its restart count; before,
+  the agent keeps them and brings containers back when it starts and when a
+  session starts.
 - **Backup & restore**: the parts of a container ticked (its configuration, its image, its volumes), into a folder of the agent's machine, in the background; what runs and needs stopping stopped, asked first or not, and started again after.
 
 ### Images
@@ -577,7 +580,8 @@ The Home page is a dashboard designed by each user, not a fixed screen.
 - **Watched by the agent itself**, whether or not a client is open: host
   disk, memory and CPU, and each container's memory and CPU, past a threshold
   for a number of minutes, and back under it; a container stopping
-  unexpectedly, not restarting, or failing its health check (wslc 3.0.2 on)
+  unexpectedly (one its WSLC restart policy brings back is not said, only
+  one that stays down), not restarting, or failing its health check (wslc 3.0.2 on)
   and healthy again; a session going down; jobs finished or failed; the
   agent's own updates; the agent's own memory past a limit (1 GB by default).
 - **The agent starts itself again** when its memory stays past that limit (5

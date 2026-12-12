@@ -159,7 +159,7 @@ public sealed class ComposeReaderTests
         Assert.Contains("app: extra_hosts db:10.0.0.5", plan.Unsupported);
         Assert.Contains(plan.Unsupported, item => item.StartsWith("app: volume ./conf", StringComparison.Ordinal));
         Assert.Contains(plan.Unsupported, item => item.StartsWith("app: volume /var/run/docker.sock", StringComparison.Ordinal));
-        Assert.Contains(plan.Unsupported, item => item.StartsWith("app: restart on-failure", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Unsupported, item => item.Contains("restart", StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Unsupported, item => item.Contains("expose", StringComparison.Ordinal));
         Assert.Equal(["app: extra_hosts host.docker.internal:host-gateway"], plan.NotNeeded);
 
@@ -173,7 +173,8 @@ public sealed class ComposeReaderTests
         Assert.Equal(["NET_RAW"], app.CapDrop);
         Assert.DoesNotContain(plan.Unsupported, item => item.Contains("cap_", StringComparison.Ordinal));
         Assert.Empty(app.Volumes);
-        Assert.Equal(RestartPolicyInfo.No, app.RestartPolicy);
+        // WSLC keeps on-failure itself from 3.1; a project on an older one leaves it out.
+        Assert.Equal(RestartPolicyInfo.OnFailure, app.RestartPolicy);
     }
 
     [Fact]

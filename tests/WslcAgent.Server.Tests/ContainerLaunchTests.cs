@@ -287,6 +287,50 @@ public sealed class ContainerLaunchTests
         Assert.Equal(["NET_RAW"], form.CapDrop);
     }
 
+    /// <summary>
+    /// From wslc 3.1 the restart policy is wslc's own: it goes on the container
+    /// as --restart and comes back from inspect, with its count, and from the
+    /// list's metadata label. Before, the agent keeps it and wslc never sees it.
+    /// </summary>
+    [Fact]
+    public void Wslc_keeps_the_restart_policy_from_3_1()
+    {
+        var parse = RunCommandLine.Parse("docker run -d --restart on-failure:3 alpine");
+
+        Assert.Empty(parse.Unsupported);
+        Assert.NotNull(parse.Request);
+        Assert.Equal("on-failure:3", parse.Request.RestartPolicy);
+        Assert.Equal(["container", "run", "--detach", "--restart", "on-failure:3", "alpine"], LaunchArgs.Run(parse.Request, wslcRestarts: true));
+        Assert.Equal(["container", "run", "--detach", "alpine"], LaunchArgs.Run(parse.Request));
+        Assert.Equal(["container", "create", "alpine"], LaunchArgs.Create(parse.Request with { RestartPolicy = RestartPolicyInfo.No }, wslcRestarts: true));
+
+        var inspect = "[{\"Id\":\"abc\",\"Name\":\"/web\",\"RestartCount\":2,\"Config\":{\"Image\":\"alpine\"},\"HostConfig\":{\"RestartPolicy\":{\"Name\":\"on-failure\",\"MaximumRetryCount\":2}}}]";
+        var inspection = ContainerInspection.Parse(new WslcResult(["container", "inspect"], 0, inspect, "", TimeSpan.Zero));
+        Assert.Equal("on-failure:2", inspection.Form.RestartPolicy);
+        Assert.Equal(2, inspection.RestartCount);
+        var none = "[{\"Id\":\"abc\",\"Name\":\"/web\",\"Config\":{\"Image\":\"alpine\"},\"HostConfig\":{\"RestartPolicy\":{\"Name\":\"no\",\"MaximumRetryCount\":0}}}]";
+        Assert.Equal(RestartPolicyInfo.No, ContainerInspection.Parse(new WslcResult(["container", "inspect"], 0, none, "", TimeSpan.Zero)).Form.RestartPolicy);
+
+        Assert.Equal("on-failure:4", ContainerService.WslcRestartPolicy("a=b,com.microsoft.wsl.container.metadata={\"V1\":{\"Flags\":0,\"RestartPolicy\":2,\"RestartPolicyMaximumRetryCount\":4}}"));
+        Assert.Equal(RestartPolicyInfo.UnlessStopped, ContainerService.WslcRestartPolicy("com.microsoft.wsl.container.metadata={\"V1\":{\"RestartPolicy\":3,\"RestartPolicyMaximumRetryCount\":0}}"));
+        Assert.Equal("", ContainerService.WslcRestartPolicy("com.microsoft.wsl.container.metadata={\"V1\":{\"RestartPolicy\":0}}"));
+        Assert.Equal("", ContainerService.WslcRestartPolicy("a=b"));
+    }
+
+    [Fact]
+    public void A_restart_policy_is_one_wslc_takes()
+    {
+        Assert.True(RestartPolicyInfo.IsWslcPolicy("on-failure"));
+        Assert.True(RestartPolicyInfo.IsWslcPolicy("on-failure:5"));
+        Assert.True(RestartPolicyInfo.IsWslcPolicy("always"));
+        Assert.False(RestartPolicyInfo.IsWslcPolicy("on-failure:-1"));
+        Assert.False(RestartPolicyInfo.IsWslcPolicy("on-failure:"));
+        Assert.False(RestartPolicyInfo.IsWslcPolicy("sometimes"));
+        Assert.False(RestartPolicyInfo.IsKnown("on-failure"));
+        Assert.Equal(LaunchFields.RestartPolicy, Assert.Single(LaunchChecks.Inspect(new ContainerLaunchRequest { Image = "alpine", RestartPolicy = "sometimes" }).Errors).Field);
+        Assert.Empty(LaunchChecks.Inspect(new ContainerLaunchRequest { Image = "alpine", RestartPolicy = "on-failure:5" }).Errors);
+    }
+
     [Fact]
     public void A_capability_is_a_name()
     {

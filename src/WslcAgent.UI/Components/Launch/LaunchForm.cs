@@ -301,7 +301,7 @@ public sealed class LaunchForm
             Workdir = request.Workdir,
             User = request.User,
             Entrypoint = request.Entrypoint,
-            RestartPolicy = RestartPolicyInfo.IsKnown(request.RestartPolicy) ? request.RestartPolicy : RestartPolicyInfo.No,
+            RestartPolicy = RestartPolicyInfo.IsWslcPolicy(request.RestartPolicy) ? request.RestartPolicy : RestartPolicyInfo.No,
             StopTimeout = request.StopTimeout,
             HealthCmd = request.HealthCmd,
             HealthInterval = request.HealthInterval,

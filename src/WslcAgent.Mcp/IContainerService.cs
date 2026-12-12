@@ -54,8 +54,9 @@ public interface IContainerService
     /// <summary>The launch form read from an inspect JSON or an exported launch request; <see cref="ArgumentException"/> when it is neither.</summary>
     ContainerLaunchRequest LaunchFormFromJson(string json);
 
-    RestartPolicyInfo GetRestartPolicy(string container);
+    /// <summary>The policy the agent keeps for the container, else wslc's own on it (3.1 on).</summary>
+    Task<RestartPolicyInfo> GetRestartPolicyAsync(string container, CancellationToken cancellationToken = default);
 
-    /// <summary>Enrols or unenrols the container; <c>no</c> unenrols.</summary>
+    /// <summary>Enrols or unenrols the container; <c>no</c> unenrols. <see cref="InvalidOperationException"/> for another policy than the one wslc keeps on it.</summary>
     Task<RestartPolicyInfo> SetRestartPolicyAsync(string container, string policy, CancellationToken cancellationToken = default);
 }

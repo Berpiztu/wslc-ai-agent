@@ -101,7 +101,8 @@ public sealed class PublishingTests(WebApplicationFactory<Program> factory)
             .Answer("container list --all --format json", FakeWslcRunner.Fixture("container-list.ndjson"))
             .Answer("container stats --all --format json", FakeWslcRunner.Fixture("container-stats.ndjson"))
             .Answer($"container run --detach --name proxy --publish 127.0.0.1:8081:80 --publish 127.0.0.1:8082:8082 --volume {data.Replace('\\', '/')}:/data ghcr.io/berpiztu/wslc-published:latest", "beefbeefbeef\n")
-            .Answer("network connect published proxy", "");
+            .Answer("network connect published proxy", "")
+            .Answer("container inspect proxy --format json", """[{"Id":"beefbeefbeef","Name":"/proxy","Config":{"Image":"ghcr.io/berpiztu/wslc-published:latest"},"HostConfig":{}}]""");
         var client = Client(runner, new FakePublishedPlugin());
         await Settings(client, data);
 

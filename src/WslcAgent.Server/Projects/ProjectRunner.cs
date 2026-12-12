@@ -488,28 +488,47 @@ public sealed class ProjectRunner(
     /// <summary>
     /// What an older <c>wslc</c> cannot take, left out and said: a file with
     /// <c>cap_add</c>, <c>cap_drop</c> or <c>enable_ipv6</c> runs on it as it
-    /// did before wslc 3.0.5 brought them, instead of failing on a flag the
-    /// CLI does not know.
+    /// did before wslc 3.0.5 brought them, and one with <c>restart: on-failure</c>
+    /// without a restart policy before wslc 3.1, instead of failing on what the
+    /// CLI or the agent does not take.
     /// </summary>
     private async Task<ComposePlan> ForThisWslcAsync(ComposePlan plan, Action<string, string> say, CancellationToken stop)
     {
-        if (!plan.Services.Any(service => service.Launch.CapAdd.Count > 0 || service.Launch.CapDrop.Count > 0) && !plan.Networks.Any(network => network.Ipv6))
+        var capabilities = plan.Services.Any(service => service.Launch.CapAdd.Count > 0 || service.Launch.CapDrop.Count > 0) || plan.Networks.Any(network => network.Ipv6);
+        var onFailure = plan.Services.Any(service => RestartPolicyInfo.IsOnFailure(service.Launch.RestartPolicy));
+        if (!capabilities && !onFailure)
         {
             return plan;
         }
 
         var said = await WslcVersion.ReadAsync(wslc, stop);
-        if (WslcVersion.Parse(said) is not { } version || version >= TakesCapabilitiesAndIpv6)
+        if (WslcVersion.Parse(said) is not { } version)
         {
             return plan;
         }
 
-        say("WARNING", $"This machine's wslc is {said}: cap_add, cap_drop and enable_ipv6 need {TakesCapabilitiesAndIpv6} or later, and are left out. Update WSL (wsl --update) to have them.");
-        return plan with
+        if (capabilities && version < TakesCapabilitiesAndIpv6)
         {
-            Services = [.. plan.Services.Select(service => service with { Launch = service.Launch with { CapAdd = [], CapDrop = [] } })],
-            Networks = [.. plan.Networks.Select(network => network with { Ipv6 = false })],
-        };
+            say("WARNING", $"This machine's wslc is {said}: cap_add, cap_drop and enable_ipv6 need {TakesCapabilitiesAndIpv6} or later, and are left out. Update WSL (wsl --update) to have them.");
+            plan = plan with
+            {
+                Services = [.. plan.Services.Select(service => service with { Launch = service.Launch with { CapAdd = [], CapDrop = [] } })],
+                Networks = [.. plan.Networks.Select(network => network with { Ipv6 = false })],
+            };
+        }
+
+        if (onFailure && version < WslcVersion.RestartPolicies)
+        {
+            say("WARNING", $"This machine's wslc is {said}: restart: on-failure needs {WslcVersion.RestartPolicies} or later, and is left out. Update WSL (wsl --update) to have it.");
+            plan = plan with
+            {
+                Services = [.. plan.Services.Select(service => RestartPolicyInfo.IsOnFailure(service.Launch.RestartPolicy)
+                    ? service with { Launch = service.Launch with { RestartPolicy = RestartPolicyInfo.No } }
+                    : service)],
+            };
+        }
+
+        return plan;
     }
 
     /// <summary>

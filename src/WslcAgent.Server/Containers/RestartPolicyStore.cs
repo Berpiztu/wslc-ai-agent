@@ -7,9 +7,10 @@ using WslcAgent.Server.Wslc;
 namespace WslcAgent.Server.Containers;
 
 /// <summary>
-/// The agent-owned restart policy: not a CLI flag
-/// but a file of enrolled containers (<c>unless-stopped</c> or <c>always</c>)
-/// with the state the user last asked for. <c>no</c> is never stored. Keyed by
+/// The restart policy the agent keeps itself, for a wslc before 3.1 and for
+/// containers made under one: not a CLI flag but a file of enrolled
+/// containers (<c>unless-stopped</c> or <c>always</c>) with the state the user
+/// last asked for. <c>no</c> is never stored. Keyed by
 /// the container name (or a full id when it has none), looked up by name, id
 /// or either's 12-character prefix.
 /// </summary>
@@ -103,12 +104,12 @@ public sealed partial class RestartPolicyStore
         }
     }
 
-    /// <summary>The policy of every listed container, for the Restart column.</summary>
+    /// <summary>The policy of every listed container, for the Restart column: the agent's, else the one wslc keeps on it (3.1 on), which the row already carries.</summary>
     public IReadOnlyList<ContainerSummary> Annotate(IReadOnlyList<ContainerSummary> containers)
     {
         lock (_gate)
         {
-            return containers.Select(c => c with { RestartPolicy = Find(c.Name)?.Policy ?? Find(c.Id)?.Policy ?? "" }).ToList();
+            return containers.Select(c => c with { RestartPolicy = Find(c.Name)?.Policy ?? Find(c.Id)?.Policy ?? c.RestartPolicy }).ToList();
         }
     }
 

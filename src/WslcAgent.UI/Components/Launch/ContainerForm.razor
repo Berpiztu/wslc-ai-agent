@@ -164,11 +164,17 @@
 
     @* Its policies and limits: short values, two to a column. *@
     <div class="wslc-form-pair">
-        <MudSelect Margin="Margin.Dense" T="string" @bind-Value="Form.RestartPolicy" Label="Restart policy" Dense="true" HelperTextOnFocus="true" Variant="Variant.Filled" HelperText="Dashboard-owned; production container"
+        <MudSelect Margin="Margin.Dense" T="string" @bind-Value="Form.RestartPolicy" Label="Restart policy" Dense="true" HelperTextOnFocus="true" Variant="Variant.Filled" HelperText="Kept by WSLC from 3.1, by the agent before; on failure needs WSLC 3.1"
                    Error="@Has(LaunchFields.RestartPolicy)" ErrorText="@Error(LaunchFields.RestartPolicy)">
             <MudSelectItem T="string" Value="@RestartPolicyInfo.No">No</MudSelectItem>
             <MudSelectItem T="string" Value="@RestartPolicyInfo.UnlessStopped">Unless stopped</MudSelectItem>
             <MudSelectItem T="string" Value="@RestartPolicyInfo.Always">Always</MudSelectItem>
+            <MudSelectItem T="string" Value="@RestartPolicyInfo.OnFailure">On failure</MudSelectItem>
+            @* A limit of retries comes from the container itself, a pasted line or a Compose file: kept as it is. *@
+            @if (RestartPolicyInfo.IsOnFailure(Form.RestartPolicy) && Form.RestartPolicy != RestartPolicyInfo.OnFailure)
+            {
+                <MudSelectItem T="string" Value="@Form.RestartPolicy">On failure, @Form.RestartPolicy[(RestartPolicyInfo.OnFailure.Length + 1)..] retries</MudSelectItem>
+            }
         </MudSelect>
         <MudTextField Margin="Margin.Dense" T="string" @bind-Value="Form.StopTimeout" Label="Stop timeout" Immediate="true" HelperTextOnFocus="true" Variant="Variant.Filled" HelperText="Example: 10 (0 immediate, -1 infinite)"
                       Error="@Has(LaunchFields.StopTimeout)" ErrorText="@Error(LaunchFields.StopTimeout)" />
