@@ -14,9 +14,11 @@
     <!-- UI -->
     <PackageVersion Include="MudBlazor" Version="9.10.0" />
 
-    <!-- MAUI (keep in step with the installed maui-windows/android workload version) -->
-    <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.110" />
-    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.110" />
+    <!-- MAUI: the newest service release, which ships on NuGet only and may be above the
+         maui-windows/android workload (its newest manifest); keep the workload at its newest too
+         (dotnet workload update, from this folder). -->
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.130" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.130" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.16" />
 
     <!-- The Android client's pushed notifications (Firebase Cloud Messaging) -->
