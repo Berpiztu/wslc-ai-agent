@@ -52,6 +52,9 @@ public sealed class WslcEventReader(
     /// <summary>The first <c>wslc</c> whose events report volumes: created, mounted, unmounted, destroyed, pruned.</summary>
     private static readonly Version ReportsVolumes = new(3, 0, 4);
 
+    /// <summary>The first <c>wslc</c> whose events report images: pulled, tagged, untagged, deleted (WSL #42116).</summary>
+    private static readonly Version ReportsImages = new(3, 1, 0);
+
     private readonly HashSet<string> _pending = [];
     private readonly Lock _gate = new();
     private Task? _flush;
@@ -203,20 +206,35 @@ public sealed class WslcEventReader(
     /// The kinds this machine's <c>wslc</c> reports, asked every time a stream
     /// opens: updating WSL takes the session down, so a new <c>wslc</c> always
     /// comes with a new stream. One that does not say its version is taken for
-    /// one that reports the fewest, whose volume list keeps its own clock.
+    /// one that reports the fewest, whose volume and image lists keep their own clock.
     /// </summary>
     private async Task<IReadOnlyList<string>> ReportedKindsAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return WslcVersion.Parse(await WslcVersion.ReadAsync(wslc, cancellationToken)) is { } version && version >= ReportsVolumes
-                ? [.. ChangeNotice.AlwaysReported, ChangeNotice.Volume]
-                : ChangeNotice.AlwaysReported;
+            return ReportedKinds(WslcVersion.Parse(await WslcVersion.ReadAsync(wslc, cancellationToken)));
         }
         catch (Exception failed) when (failed is not OperationCanceledException)
         {
             return ChangeNotice.AlwaysReported;
         }
+    }
+
+    /// <summary>The kinds a <c>wslc</c> of <paramref name="version"/> reports; the fewest when it said none.</summary>
+    internal static IReadOnlyList<string> ReportedKinds(Version? version)
+    {
+        List<string> kinds = [.. ChangeNotice.AlwaysReported];
+        if (version is { } said && said >= ReportsVolumes)
+        {
+            kinds.Add(ChangeNotice.Volume);
+        }
+
+        if (version is { } newer && newer >= ReportsImages)
+        {
+            kinds.Add(ChangeNotice.Image);
+        }
+
+        return kinds;
     }
 
     /// <summary>The pause before the next look; false when the agent is stopping.</summary>

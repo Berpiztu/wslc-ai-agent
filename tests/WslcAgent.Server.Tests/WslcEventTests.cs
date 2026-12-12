@@ -170,10 +170,11 @@ public sealed class WslcEventTests
         Assert.False(containers.Touches(ChangeNotice.Image));
         Assert.True(ChangeNotice.Everything.Touches(ChangeNotice.Volume));
 
-        // Up to wslc 3.0.3 there are no volume events, so that list keeps its clock.
-        Assert.Contains(ChangeNotice.Container, ChangeNotice.AlwaysReported);
-        Assert.Contains(ChangeNotice.Image, ChangeNotice.AlwaysReported);
-        Assert.Contains(ChangeNotice.Network, ChangeNotice.AlwaysReported);
-        Assert.DoesNotContain(ChangeNotice.Volume, ChangeNotice.AlwaysReported);
+        // Up to wslc 3.0.3 there are no volume events, and up to 3.0.5 no image events: those lists keep their clock.
+        Assert.Equal([ChangeNotice.Container, ChangeNotice.Network], ChangeNotice.AlwaysReported);
+        Assert.Equal([ChangeNotice.Container, ChangeNotice.Network], WslcEventReader.ReportedKinds(new Version(3, 0, 3)));
+        Assert.Equal([ChangeNotice.Container, ChangeNotice.Network, ChangeNotice.Volume], WslcEventReader.ReportedKinds(new Version(3, 0, 5, 0)));
+        Assert.Equal([ChangeNotice.Container, ChangeNotice.Network, ChangeNotice.Volume, ChangeNotice.Image], WslcEventReader.ReportedKinds(new Version(3, 1, 0, 0)));
+        Assert.Equal(ChangeNotice.AlwaysReported, WslcEventReader.ReportedKinds(null));
     }
 }

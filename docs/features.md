@@ -519,7 +519,8 @@ The Home page is a dashboard designed by each user, not a fixed screen.
   on their own clock); Recent events (what `wslc` reported lately, newest
   first: containers started, stopped or ended with their exit code, networks
   connected or disconnected, health changes, and volumes created, mounted,
-  unmounted, destroyed or pruned from wslc 3.0.4, and commands run inside a
+  unmounted, destroyed or pruned from wslc 3.0.4, images pulled, tagged or
+  removed from wslc 3.1, and commands run inside a
   container from outside the agent, with their exit code, from wslc 3.0.5);
   the agent's log; file transfers;
   free text.

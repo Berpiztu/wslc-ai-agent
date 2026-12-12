@@ -48,9 +48,11 @@ public sealed record ChangeNotice(IReadOnlyList<string> Kinds, bool Complete = f
     public bool Touches(string kind) => Complete || Kinds.Contains(kind);
 
     /// <summary>
-    /// The kinds every <c>wslc</c> with events reports: its event store knew
-    /// containers, images and networks and nothing else up to 3.0.3 (read from
-    /// <c>EventStore.cpp</c> at tag 2.9.13); volumes join them from 3.0.4.
+    /// The kinds every <c>wslc</c> 3.0 reports: containers and networks.
+    /// Volumes join them from 3.0.4 and images only from 3.1.0 (WSL #42116):
+    /// 3.0.5's <c>DockerEventTracker.cpp</c> routes container, volume and
+    /// network events and drops every other, so an image pulled or removed
+    /// from a terminal was never heard before.
     /// </summary>
-    public static readonly IReadOnlyList<string> AlwaysReported = [Container, Network, Image];
+    public static readonly IReadOnlyList<string> AlwaysReported = [Container, Network];
 }
