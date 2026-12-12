@@ -341,7 +341,9 @@ Notes
 - From wslc 3.1 (`version --format json`), a create, run or recreate passes
   the restart policy as `--restart` and wslc keeps it in the VM with a
   restart count: the agent enrols nothing, and lets go of what it kept under
-  the name. The list reads it from each row's metadata label
+  the name. wslc starts an `always` or `unless-stopped` container again
+  when its session starts, as the agent did (an `unless-stopped` one stopped
+  by hand stays down; a session's own stop is not one). The list reads it from each row's metadata label
   (`RestartPolicy` 0 `no`, 1 `always`, 2 `on-failure`, 3 `unless-stopped`,
   with `RestartPolicyMaximumRetryCount`), the details and
   `/restart-policy` from inspect. wslc has no `container update`, so it
