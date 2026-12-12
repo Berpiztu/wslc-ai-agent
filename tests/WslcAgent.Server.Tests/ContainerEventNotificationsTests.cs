@@ -54,6 +54,25 @@ public sealed class ContainerEventNotificationsTests(WebApplicationFactory<Progr
         Assert.Contains("exit code 2", told.Text);
     }
 
+    /// <summary>
+    /// wslc's own restart policy waits longer each time before it starts a
+    /// container again (26 s after nine restarts): whether the end is said is
+    /// decided by wslc's rule, not by how long the start takes to come.
+    /// </summary>
+    [Fact]
+    public void An_end_wslc_will_restart_is_not_said()
+    {
+        RestartPolicyInfo Native(string policy, int restarts) => new(policy, RestartPolicyInfo.Stopped, false, Native: true, RestartCount: restarts);
+
+        Assert.True(ContainerStops.WslcRestarts(Native("always", 40), 0));
+        Assert.True(ContainerStops.WslcRestarts(Native("unless-stopped", 0), 137));
+        Assert.True(ContainerStops.WslcRestarts(Native("on-failure", 9), 3));
+        Assert.True(ContainerStops.WslcRestarts(Native("on-failure:2", 1), 3));
+        Assert.False(ContainerStops.WslcRestarts(Native("on-failure:2", 2), 3));
+        Assert.False(ContainerStops.WslcRestarts(Native("on-failure", 0), 0));
+        Assert.False(ContainerStops.WslcRestarts(RestartPolicyInfo.None, 3));
+    }
+
     [Fact]
     public async Task Unhealthy_notifies_once_until_the_container_is_healthy_again()
     {

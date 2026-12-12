@@ -375,9 +375,13 @@ public sealed class ContainerFiles(IWslcRunner wslc, ResourceRegistry registry, 
     /// empty and the copy ends in <c>E_FAIL</c>, whichever way it was going.
     /// Plain ASCII is what every codepage has, so a file that cannot travel
     /// under its own name travels under one of these and takes its own back
-    /// inside the container, where there is only UTF-8.
+    /// inside the container, where there is only UTF-8. From WSL 3.1 the copy
+    /// hands the name to Windows' own <c>tar.exe</c> as an argument, which
+    /// takes one that begins with <c>-</c> for options (<c>-a.txt</c> ends in
+    /// its usage, <c>-up.txt</c> in "Can't specify both -u and -c"), so such a
+    /// name travels under a plain one too.
     /// </summary>
-    private static bool Travels(string name) => name.All(char.IsAscii);
+    private static bool Travels(string name) => name.All(char.IsAscii) && !name.StartsWith('-');
 
     /// <summary>The plain name a file travels under when its own cannot be carried; it never survives the copy.</summary>
     private static string Travelling() => $"wslc-cp-{Guid.NewGuid():N}";
