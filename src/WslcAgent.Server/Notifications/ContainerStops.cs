@@ -1,5 +1,6 @@
 using WslcAgent.ApiClient.Contracts;
 using WslcAgent.Mcp;
+using WslcAgent.Server.Containers;
 using WslcAgent.Server.Wslc;
 
 namespace WslcAgent.Server.Notifications;
@@ -18,7 +19,10 @@ namespace WslcAgent.Server.Notifications;
 /// A container under wslc's own restart policy (3.1 on) dies the same way
 /// each time wslc restarts it, after a wait that doubles each time: its end
 /// is said only when wslc's rule (moby's) will not start it again, so when it
-/// stays down.
+/// stays down. An end with exit code 0 is a container that did what it was
+/// made to do and is never said, nor is anything of the agent's own helpers
+/// (a recreate's rehearsal, the Files and volume helpers, an image check),
+/// which it makes and removes itself.
 /// </summary>
 public sealed class ContainerStops(Notifier notifier, ContainerNames names, IContainerService containers, TimeProvider time, ILogger<ContainerStops> logger)
 {
@@ -39,7 +43,8 @@ public sealed class ContainerStops(Notifier notifier, ContainerNames names, ICon
     /// <summary>One event, as the reader reads it: a kill is remembered, an end with none before it notifies.</summary>
     public void Heard(WslcEvent heard)
     {
-        if (heard.Type != "container" || heard.Action is not ("kill" or "die" or "stop"))
+        if (heard.Type != "container" || heard.Action is not ("kill" or "die" or "stop")
+            || (heard.Name is { } name && ContainerService.IsHelper(name)))
         {
             return;
         }
@@ -76,6 +81,11 @@ public sealed class ContainerStops(Notifier notifier, ContainerNames names, ICon
             {
                 _told[heard.Id] = now;
             }
+        }
+
+        if (heard.ExitCode == 0)
+        {
+            return;
         }
 
         _ = NotifyAsync(heard);

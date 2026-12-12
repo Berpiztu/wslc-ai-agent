@@ -55,6 +55,25 @@ public sealed class ContainerEventNotificationsTests(WebApplicationFactory<Progr
     }
 
     /// <summary>
+    /// A container that ends with 0 did what it was made to do (a shell with no
+    /// terminal, a one-off job), and a recreate's rehearsal is the agent's own:
+    /// neither is said. The end after them is, to have something to wait for.
+    /// </summary>
+    [Fact]
+    public async Task An_end_with_0_and_a_helper_s_end_say_nothing()
+    {
+        var (stops, _, notifier) = Agent();
+
+        stops.Heard(Event("die", exitCode: 0));
+        stops.Heard(Event("stop"));
+        stops.Heard(new WslcEvent(DateTimeOffset.UtcNow, "container", "die", "5e7a1cce27f9", 3, "wslc-agent-rehearsal-e5353879bd69"));
+        stops.Heard(Event("die", exitCode: 2));
+
+        var told = Assert.Single(await RaisedAsync(notifier, 1));
+        Assert.Contains("exit code 2", told.Text);
+    }
+
+    /// <summary>
     /// wslc's own restart policy waits longer each time before it starts a
     /// container again (26 s after nine restarts): whether the end is said is
     /// decided by wslc's rule, not by how long the start takes to come.

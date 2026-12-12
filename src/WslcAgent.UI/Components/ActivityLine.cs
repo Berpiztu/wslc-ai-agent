@@ -80,6 +80,15 @@ public sealed class ActivityLine(AgentLink link, ClientReports reports) : IDispo
     /// <summary>Something the user should act on but that stops nothing (a client behind its agent): kept, in the warning tone, until it is closed.</summary>
     public void Warn(string text) => Show(new ActivityNote(text, Color.Warning));
 
+    /// <summary>
+    /// One of the agent's own notifications, in a page of the browser, which
+    /// shows no system notification: an error or a warning joins the list until
+    /// it is closed, anything else is said for a moment. Not written to the
+    /// agent's log as the line's own failures are: the agent raised it, and
+    /// keeps it in its history already.
+    /// </summary>
+    public void Notified(string text, Color tone) => Show(new ActivityNote(text, tone), report: false);
+
     /// <summary>Closes a failure or a warning the user has read.</summary>
     public void Dismiss(ActivityNote failure)
     {
@@ -112,8 +121,8 @@ public sealed class ActivityLine(AgentLink link, ClientReports reports) : IDispo
         Show(result);
     }
 
-    /// <summary>A result takes the line: a failure or a warning joins the list until it is closed, anything else is said for a moment.</summary>
-    private void Show(ActivityNote result)
+    /// <summary>A result takes the line: a failure or a warning joins the list until it is closed, and the agent's log with <paramref name="report"/>; anything else is said for a moment.</summary>
+    private void Show(ActivityNote result, bool report = true)
     {
         if (result.Stays)
         {
@@ -121,11 +130,11 @@ public sealed class ActivityLine(AgentLink link, ClientReports reports) : IDispo
             if (result.Tone == Color.Warning || link.Online)
             {
                 // Kept on the line until it is closed, and in the agent's log for good.
-                if (result.Tone == Color.Warning)
+                if (report && result.Tone == Color.Warning)
                 {
                     reports.Warning(result.Text);
                 }
-                else
+                else if (report)
                 {
                     reports.Error(result.Text);
                 }

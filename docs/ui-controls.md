@@ -426,8 +426,12 @@ one before a change is done:
   the result of a verb that ran under a dialog (a form's Save, said as it
   closes), `Activity.Say` a note about a verb that did not run,
   `Activity.Fail` a failure before one could. With nothing to say the line is the page's search or subtitle.
-  Toasts stay for what does not answer a click on the page: dialogs' own
-  results, the agent's and the client's updates, unexpected errors.
+  The agent's own notifications, in a browser, go to the same line
+  (`Activity.Notified`, by `AgentNotificationsOnLine`), never in a toast:
+  an error or a warning kept in its list, anything else for a moment, and
+  not written to the agent's log again. Toasts stay for what does not
+  answer a click on the page: dialogs' own results, the agent's and the
+  client's updates, unexpected errors.
 - Toasts appear top right, over the title bar: its height (36px), the application's body type, sliding in from the edge (position set once in `AddWslcAgentUi`, the rest in `wslc-agent-ui.css`). Held in the hand they come down under the title bar, across the top, the same toast (`Toasts`; the bottom edge is the status bar).
 - Confirmations: `DialogFlow.ConfirmAsync(Dialogs, "Remove container", "Remove {name} ({id})? This cannot be undone.", "Remove", destructive: true)` (`ConfirmRemoveAsync` for removals); the yes text is the verb, drawn in `Color.Error` when destructive and `Color.Primary` otherwise; never MudBlazor's message box. What cannot be undone and is easily done by mistake (a project's file replaced by another) uses `DialogFlow.ConfirmIrreversibleAsync`: a filled `Severity.Error` alert above the message, and the verb enabled only once the name of what is lost is typed.
 - Picker dialogs (`NamedPickerDialog`, `HostFolderPickerDialog`), one

@@ -580,8 +580,9 @@ The Home page is a dashboard designed by each user, not a fixed screen.
 - **Watched by the agent itself**, whether or not a client is open: host
   disk, memory and CPU, and each container's memory and CPU, past a threshold
   for a number of minutes, and back under it; a container stopping
-  unexpectedly (one its WSLC restart policy brings back is not said, only
-  one that stays down), not restarting, or failing its health check (wslc 3.0.2 on)
+  unexpectedly (not one that ends with exit code 0, which did what it was
+  made to do, nor the agent's own helpers; one its WSLC restart policy brings
+  back is not said, only one that stays down), not restarting, or failing its health check (wslc 3.0.2 on)
   and healthy again; a session going down; jobs finished or failed; the
   agent's own updates; the agent's own memory past a limit (1 GB by default).
 - **The agent starts itself again** when its memory stays past that limit (5
@@ -591,8 +592,9 @@ The Home page is a dashboard designed by each user, not a fixed screen.
   and a tap on another agent's opens the app on that agent.
 - **Delivered** as Windows notifications by the tray and the Windows app, and
   as push notifications on Android, with a Cancel button on an update's; in
-  the browser, while a page is open, as a red toast that stays until closed,
-  with Open for its page.
+  the browser, while a page is open, on the title bar's line, as the page's
+  own failures: an error in red and a warning in its tone, kept in the line's
+  list until closed.
 - Tapping one opens its page; the history is kept.
 
 ## Clients
