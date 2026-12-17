@@ -273,7 +273,12 @@ What each part is for:
 - **`client_max_body_size 64m`** raises nginx's default of 1 MB. The agent
   itself sets no limit on uploads (files copied into a container, image
   archives); raise this value if you upload larger files through the public
-  name.
+  name. It sits in the `server` block, not in a `location`, so that every
+  location has it. The publishing proxy on the PC (`wslc-published`) sets the
+  same limit at server level for a stronger reason: its sign-in check is an
+  `auth_request` subrequest that inherits the request's `Content-Length`, and
+  with nginx's default of 1 MB there it answers 413, which `auth_request`
+  turns into a 500 for every larger body.
 
 Enable the site:
 

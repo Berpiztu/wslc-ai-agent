@@ -34,6 +34,12 @@ server {
     # TLS ends at the VPS: a redirect written whole would say http.
     absolute_redirect off;
 
+    # Here, not in location /: the sign-in check (auth_request) is a subrequest that
+    # inherits the request's Content-Length, and in a location of its own with nginx's
+    # default of 1 MB it answers 413, which auth_request turns into a 500 for every
+    # larger body.
+    client_max_body_size 64m;
+
     # Every application's text compressed here, before the tunnel to the VPS: its pages, scripts, styles and JSON.
     # nginx compresses no proxied answer unless told (gzip_proxied), and only text/html (gzip_types); a chat of
     # tables came to the browser as a megabyte of JSON. An answer the application already compressed is left as is
@@ -94,8 +100,6 @@ server {
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
-
-        client_max_body_size 64m;
     }
 }
 """
