@@ -1373,9 +1373,7 @@ public sealed partial class ImageSecurity(
             .Where(a => package.Ecosystem == Installed.PyPI
                 ? Normalized((string?)a?["package"]?["name"]) == Normalized(package.Name)
                 : (string?)a?["package"]?["name"] == package.Name && ((string?)a?["package"]?["ecosystem"] ?? "").StartsWith(package.Ecosystem, StringComparison.Ordinal))
-            .SelectMany(a => a?["ranges"]?.AsArray() ?? [])
-            .SelectMany(r => r?["events"]?.AsArray() ?? [])
-            .Select(e => (string?)e?["fixed"]).OfType<string>()
+            .SelectMany(FixedVersions)
             .FirstOrDefault() ?? "";
         var severity = DistributionSeverity(advisory, package) is var rated && rated != Unknown ? rated : Severity(advisory);
         return new ImageVulnerability(package.Name, package.Version, id, aliases.FirstOrDefault(a => a.StartsWith("CVE-", StringComparison.Ordinal)) ?? "",
@@ -1435,10 +1433,21 @@ public sealed partial class ImageSecurity(
         : (advisory?["affected"]?.AsArray() ?? [])
             .Where(a => (string?)a?["package"]?["name"] == package.Name
                 && ((string?)a?["package"]?["ecosystem"] ?? "").StartsWith("Ubuntu:Pro:" + package.Ecosystem["Ubuntu:".Length..], StringComparison.Ordinal))
-            .SelectMany(a => a?["ranges"]?.AsArray() ?? [])
-            .SelectMany(r => r?["events"]?.AsArray() ?? [])
-            .Select(e => (string?)e?["fixed"]).OfType<string>()
+            .SelectMany(FixedVersions)
             .FirstOrDefault() ?? "";
+
+    /// <summary>
+    /// The versions an affected entry says fix it: the <c>fixed</c> events of its
+    /// version ranges (<c>ECOSYSTEM</c>, <c>SEMVER</c>). A <c>GIT</c> range's
+    /// events are commits, not versions: orjson's PYSEC-2026-4406 fixes a commit
+    /// (<c>506b3fa…</c>) and no release, and taken as a version it made a patch
+    /// line pip cannot read (<c>orjson&gt;=506b3fa…</c>).
+    /// </summary>
+    private static IEnumerable<string> FixedVersions(JsonNode? affected) =>
+        (affected?["ranges"]?.AsArray() ?? [])
+            .Where(r => !string.Equals((string?)r?["type"], "GIT", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(r => r?["events"]?.AsArray() ?? [])
+            .Select(e => (string?)e?["fixed"]).OfType<string>();
 
     /// <summary>
     /// The severity a CVSS vector scores, by its base score as the
