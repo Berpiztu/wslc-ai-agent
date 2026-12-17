@@ -89,6 +89,7 @@ public sealed class ImageSecurityTests
         var report = await security.ReportAsync("app:1");
 
         var accepted = Assert.Single(report.Vulnerabilities);
+        Assert.Equal("", accepted.FixedIn);
         Assert.Equal("only its client is used", accepted.Accepted?.Reason);
         Assert.False(report.Refused);
         Assert.Empty(report.Remedies);
@@ -546,7 +547,11 @@ public sealed class ImageSecurityTests
     }
 
     /// <summary>OSV.dev as it answers: flask 3.0.2 has one moderate advisory, fixed in 3.0.3; requests has none.</summary>
-    /// <summary>OSV.dev for flask 3.0.2: GHSA-test-0001, moderate, fixed in 3.0.3 unless <paramref name="fixPublished"/> is false.</summary>
+    /// <summary>
+    /// OSV.dev for flask 3.0.2: GHSA-test-0001, moderate, fixed in 3.0.3 unless
+    /// <paramref name="fixPublished"/> is false; then only a commit fixes it, in a GIT
+    /// range, as orjson's PYSEC-2026-4406, which is no version.
+    /// </summary>
     private sealed class Osv(bool fixPublished = true) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -557,7 +562,8 @@ public sealed class ImageSecurityTests
                 "/v1/vulns/GHSA-test-0001" => """
                     {"id": "GHSA-test-0001", "aliases": ["CVE-2026-0001"], "database_specific": {"severity": "MODERATE"},
                      "affected": [{"package": {"name": "Flask", "ecosystem": "PyPI"},
-                                   "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}FIXED]}]}]}
+                                   "ranges": [{"type": "GIT", "repo": "https://github.com/pallets/flask", "events": [{"introduced": "728c464f"}, {"fixed": "506b3fa4"}]},
+                                              {"type": "ECOSYSTEM", "events": [{"introduced": "0"}FIXED]}]}]}
                     """.Replace("FIXED", fixPublished ? """, {"fixed": "3.0.3"}""" : "", StringComparison.Ordinal),
                 _ => null,
             };

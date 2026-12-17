@@ -372,7 +372,7 @@
         var written = new List<(string Path, string Name, string Text)>();
         var added = _rows.Select((row, at) => (Row: row, Choice: Choice(at)))
             .Where(chosen => chosen.Row.Dependency && chosen.Choice is Raise or Latest)
-            .Select(chosen => $"{(chosen.Choice == Raise ? chosen.Row.Line.Suggested : chosen.Row.Line.Library)}  # added by {ImageSecurityFlow.Name}: a dependency with a fix")
+            .Select(chosen => $"{(chosen.Choice == Raise ? chosen.Row.Line.Suggested : chosen.Row.Line.Library)}  # added by {ImageSecurityFlow.Name}: {AddedFor(chosen.Row, chosen.Choice)}")
             .ToList();
         IReadOnlyList<ImageTextFile> files = Files.Count > 0 ? Files : [new ImageTextFile(NoFile, "")];
         for (var index = 0; index < files.Count; index++)
@@ -436,6 +436,16 @@
 
     /// <summary>A library's name without its extras: <c>uvicorn</c> of <c>uvicorn[standard]</c>.</summary>
     private static string NameOf(string library) => library.Split('[')[0];
+
+    /// <summary>
+    /// Why a dependency was added to the file, as its comment says it: raised to
+    /// the version that fixes it, or taken to its latest, which fixes nothing when
+    /// no version does yet (orjson 3.13.0, whose fixes are commits, not releases).
+    /// </summary>
+    private static string AddedFor(Row row, string choice) =>
+        choice == Raise ? "a dependency with a fix"
+        : row.Line.Suggested.Length > 0 ? "a dependency taken to its latest"
+        : "a dependency taken to its latest; no version fixes it yet";
 
     /// <summary>A line rewritten with the condition the old one had, if any: <c>pywinpty; sys_platform == "win32"</c>.</summary>
     private static string WithCondition(string line, string said) =>
