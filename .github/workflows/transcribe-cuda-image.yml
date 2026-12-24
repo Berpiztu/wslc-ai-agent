@@ -9,7 +9,7 @@ on:
     inputs:
       transcribe_version:
         description: "transcribe.cpp release (a tag of handy-computer/transcribe.cpp)"
-        default: "v0.3.1"
+        default: "v0.6.0"
         required: true
       cuda_archs:
         description: "GPU architectures, ';'-separated (86 = RTX 30xx, 89 = RTX 40xx, 120 = RTX 50xx)"
@@ -38,7 +38,7 @@ jobs:
           sudo docker image prune --all --force
           df -h /
 
-      # 0.3.1-sm86 from v0.3.1 and 86; several architectures read 86-89 in the tag
+      # 0.6.0-sm86 from v0.6.0 and 86; several architectures read 86-89 in the tag
       - id: tag
         run: |
           version="${{ inputs.transcribe_version }}"
