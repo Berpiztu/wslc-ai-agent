@@ -41,7 +41,7 @@
     <PackageVersion Include="Microsoft.Playwright" Version="1.62.0" />
 
     <!-- Compose files are YAML: read by the agent alone (WslcAgent.Server/Projects) -->
-    <PackageVersion Include="YamlDotNet" Version="16.2.1" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
 
     <!-- Installers (WiX 5, built as MSBuild projects under packaging/) -->
     <PackageVersion Include="WixToolset.UI.wixext" Version="5.0.2" />

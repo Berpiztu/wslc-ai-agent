@@ -204,6 +204,24 @@ public sealed class ComposeReaderTests
         Assert.Equal(RestartPolicyInfo.Always, plan.Services.Single(service => service.Name == "prepare").Launch.RestartPolicy);
     }
 
+    /// <summary>Read without end, any of these would close the agent: a map, a list and a merge that contain themselves.</summary>
+    [Theory]
+    [InlineData("services: &a\n  web: *a\n")]
+    [InlineData("services:\n  web:\n    image: nginx\n    command: &a [run, *a]\n")]
+    [InlineData("services:\n  web: &a\n    image: nginx\n    <<: *a\n")]
+    [InlineData("services:\n  web:\n    image: nginx\n    labels: &a\n      <<: [*a]\n")]
+    public void A_file_with_a_value_that_contains_itself_is_refused(string yaml) =>
+        Assert.Contains("contains itself", Assert.Throws<ArgumentException>(() => ComposeReader.Read(yaml, Source())).Message);
+
+    /// <summary>The library's own end without a catch (CVE-2026-142212), in the versions before 18.1.2.</summary>
+    [Fact]
+    public void A_key_that_contains_itself_does_not_close_the_agent()
+    {
+        var plan = ComposeReader.Read("services:\n  web:\n    image: nginx\nx-key:\n  ? &a [*a]\n  : value\n", Source());
+
+        Assert.Equal("web", Assert.Single(plan.Services).Name);
+    }
+
     [Fact]
     public void Variables_merge_keys_and_profiles_are_read_as_compose_reads_them()
     {
