@@ -21,6 +21,7 @@ public sealed class ProjectLifecycle(
     IContainerService containers,
     INetworkService networks,
     IVolumeService volumes,
+    IImageService images,
     ProjectStore store,
     Containers.StartFailures failures,
     ProjectGaps gaps,
@@ -45,7 +46,7 @@ public sealed class ProjectLifecycle(
     {
         var plan = await dependencies.PlanAsync(name, cancellationToken);
         return [.. (await MembersAsync(name, plan, cancellationToken))
-            .Select(member => new ProjectMember(member.Id, member.Name, member.Service, member.IsRunning, [.. ProjectDependencies.Needs(plan, member.Service)], Taken(plan, member.Service)))];
+            .Select(member => new ProjectMember(member.Id, member.Name, member.Service, member.IsRunning, [.. ProjectDependencies.Needs(plan, member.Service)], Taken(plan, member.Service), member.Number))];
     }
 
     /// <summary>
@@ -208,7 +209,13 @@ public sealed class ProjectLifecycle(
     public async Task<ProjectResult> DownAsync(string name, ProjectDownRequest request, CancellationToken cancellationToken = default)
     {
         var plan = await dependencies.PlanAsync(name, cancellationToken);
-        var members = await MembersAsync(name, plan, cancellationToken);
+        var only = (request.Services ?? []).ToHashSet(StringComparer.Ordinal);
+        var members = (await MembersAsync(name, plan, cancellationToken, oneOffs: true)).Where(member => only.Count == 0 || only.Contains(member.Service)).ToList();
+        if (only.FirstOrDefault(service => plan?.Services.All(other => other.Name != service) != false && members.All(member => member.Service != service)) is { } unknown)
+        {
+            throw new ArgumentException($"Project {name} has no service '{unknown}'.");
+        }
+
         members.Reverse();
 
         var done = new List<string>();
@@ -226,6 +233,12 @@ public sealed class ProjectLifecycle(
             });
         }
 
+        var notes = await RemoveImagesAsync(name, plan, request, only, done, cancellationToken);
+        if (only.Count > 0)
+        {
+            return Result(name, "down", done, failed, notes);
+        }
+
         foreach (var network in plan?.Networks.Where(network => !network.External) ?? [])
         {
             await TryAsync($"network {network.Name}", done, failed, () => networks.RemoveAsync(network.Name, cancellationToken));
@@ -241,15 +254,43 @@ public sealed class ProjectLifecycle(
             store.Forget(name);
         }
 
-        return Result(name, "down", done, failed);
+        return Result(name, "down", done, failed, notes);
+    }
+
+    /// <summary>The images of the services, as <c>down --rmi</c> asks: one that something else uses stays, and is said, which fails nothing.</summary>
+    private async Task<List<string>> RemoveImagesAsync(string name, ComposePlan? plan, ProjectDownRequest request, HashSet<string> only, List<string> done, CancellationToken cancellationToken)
+    {
+        if (request.Images is not ("" or "local" or "all"))
+        {
+            throw new ArgumentException($"images is 'local' or 'all', not '{request.Images}'.");
+        }
+
+        var notes = new List<string>();
+        var services = request.Images.Length == 0 ? [] : plan?.Services.Where(service => only.Count == 0 || only.Contains(service.Name)) ?? [];
+        foreach (var image in services
+            .Where(service => request.Images == "all" || (service.Build is not null && service.Launch.Image == $"{name}-{service.Name}"))
+            .Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal).ToList())
+        {
+            try
+            {
+                await images.RemoveAsync(image, force: false, cancellationToken);
+                done.Add($"image {image}");
+            }
+            catch (WslcException ex)
+            {
+                notes.Add($"Image {image} was not removed: {ex.Message}");
+            }
+        }
+
+        return notes;
     }
 
     /// <summary>What the verb went through on; what it did not is the verb's failure, after every client was told to look again.</summary>
-    private ProjectResult Result(string name, string verb, List<string> done, List<string> failed)
+    private ProjectResult Result(string name, string verb, List<string> done, List<string> failed, IReadOnlyList<string>? notes = null)
     {
         events.Publish(new ChangeNotice([ChangeNotice.Container]));
         return failed.Count == 0
-            ? new ProjectResult(name, done)
+            ? new ProjectResult(name, done, notes)
             : throw new InvalidOperationException($"Project {name}: {verb} left {failed.Count} of {done.Count + failed.Count} undone.\n{string.Join('\n', failed)}");
     }
 
@@ -267,11 +308,11 @@ public sealed class ProjectLifecycle(
         }
     }
 
-    /// <summary>The project's containers, in the order its services start in; by name where the file kept does not say.</summary>
-    private async Task<List<ContainerSummary>> MembersAsync(string name, ComposePlan? plan, CancellationToken cancellationToken)
+    /// <summary>The project's containers, in the order its services start in; by name where the file kept does not say. The ones a <c>run</c> made are of no service: only what takes the whole project away takes them.</summary>
+    private async Task<List<ContainerSummary>> MembersAsync(string name, ComposePlan? plan, CancellationToken cancellationToken, bool oneOffs = false)
     {
         var members = (await containers.ListAsync(all: true, cancellationToken: cancellationToken, stats: false)).Containers
-            .Where(container => container.Project == name)
+            .Where(container => container.Project == name && (oneOffs || container.OneOff.Length == 0))
             .ToList();
         if (members.Count == 0 && plan is null)
         {

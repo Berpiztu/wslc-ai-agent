@@ -560,6 +560,37 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
     public Task KillContainerAsync(string container, CancellationToken cancellationToken = default) =>
         PostAsync($"api/v1/containers/{Escape(container)}/kill", cancellationToken);
 
+    /// <summary>Another signal than the one that ends it (<c>HUP</c>); empty for that one.</summary>
+    public Task KillContainerAsync(string container, string signal, CancellationToken cancellationToken = default) =>
+        PostAsync($"api/v1/containers/{Escape(container)}/kill?signal={Escape(signal)}", cancellationToken);
+
+    /// <summary>What runs in the container, a line a process under a line of titles.</summary>
+    public Task<IReadOnlyList<string>> GetContainerProcessesAsync(string container, CancellationToken cancellationToken = default) =>
+        GetAsync<IReadOnlyList<string>>($"api/v1/containers/{Escape(container)}/processes", cancellationToken);
+
+    /// <summary>A path of the container as a tar archive, read as it comes.</summary>
+    public Task<Stream> ReadContainerArchiveAsync(string container, string path, bool followLink = false, CancellationToken cancellationToken = default) =>
+        OpenAsync($"api/v1/containers/{Escape(container)}/archive?path={Escape(path)}&followLink={Flag(followLink)}", cancellationToken);
+
+    /// <summary>The container's whole filesystem as a tar archive, read as it comes.</summary>
+    public Task<Stream> ExportContainerFilesystemAsync(string container, CancellationToken cancellationToken = default) =>
+        OpenAsync($"api/v1/containers/{Escape(container)}/export", cancellationToken);
+
+    /// <summary>A tar archive into the container: its one entry <paramref name="name"/> copied to <paramref name="path"/>, or, with no name, all of it unpacked in that folder.</summary>
+    public async Task WriteContainerArchiveAsync(string container, string path, string name, Stream archive, CancellationToken cancellationToken = default)
+    {
+        using var content = new StreamContent(archive);
+        using var response = await http.PutAsync($"api/v1/containers/{Escape(container)}/archive?path={Escape(path)}&name={Escape(name)}", content, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    private async Task<Stream> OpenAsync(string path, CancellationToken cancellationToken)
+    {
+        var response = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadAsStreamAsync(cancellationToken);
+    }
+
     public Task<ContainerDetails> GetContainerDetailsAsync(string container, CancellationToken cancellationToken = default) =>
         GetAsync<ContainerDetails>($"api/v1/containers/{Escape(container)}/details", cancellationToken);
 
@@ -595,6 +626,12 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
 
     /// <summary>The WebSocket of a command run in the container with its caller's terminal or streams (<see cref="AttachedSocket"/>).</summary>
     public Uri ContainerExecAttachUrl(string container) => WebSocketUrl($"api/v1/containers/{Escape(container)}/exec/attach");
+
+    /// <summary>The same for what a running container runs itself.</summary>
+    public Uri ContainerAttachUrl(string container) => WebSocketUrl($"api/v1/containers/{Escape(container)}/attach");
+
+    /// <summary>The same for a container made and not started yet, which it starts.</summary>
+    public Uri ContainerStartAttachUrl(string container) => WebSocketUrl($"api/v1/containers/{Escape(container)}/start/attach");
 
     /// <summary>
     /// The host browser pane's WebSocket: a new or resumed browser on <paramref name="hostPort"/>,
@@ -773,8 +810,8 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
     public Task ForgetContainerStartErrorAsync(string container, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Delete, $"api/v1/containers/{Escape(container)}/start-error", cancellationToken);
 
-    public Task RemoveContainerAsync(string container, bool force = false, CancellationToken cancellationToken = default) =>
-        SendAsync(HttpMethod.Delete, $"api/v1/containers/{Escape(container)}?force={Flag(force)}", cancellationToken);
+    public Task RemoveContainerAsync(string container, bool force = false, CancellationToken cancellationToken = default, bool volumes = false) =>
+        SendAsync(HttpMethod.Delete, $"api/v1/containers/{Escape(container)}?force={Flag(force)}&volumes={Flag(volumes)}", cancellationToken);
 
     // Images
 
@@ -927,6 +964,10 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
     /// </summary>
     public Task<ProjectLogs> GetProjectLogsAsync(string name, int tail = 200, string since = "", IEnumerable<string>? services = null, CancellationToken cancellationToken = default) =>
         GetAsync<ProjectLogs>($"api/v1/projects/{Escape(name)}/logs?tail={tail}&since={Escape(since)}&services={Escape(string.Join(',', services ?? []))}", cancellationToken);
+
+    /// <summary>Makes a container from a service for one task, and does not start it.</summary>
+    public Task<ProjectRunContainer> CreateProjectRunAsync(ProjectRunRequest request, CancellationToken cancellationToken = default) =>
+        PostJsonAsync<ProjectRunRequest, ProjectRunContainer>("api/v1/projects/run", request, cancellationToken);
 
     /// <summary>Removes a project's containers and networks, and its volumes only when <paramref name="volumes"/> says so.</summary>
     public Task<ProjectResult> DownProjectAsync(string name, bool volumes, CancellationToken cancellationToken = default) =>

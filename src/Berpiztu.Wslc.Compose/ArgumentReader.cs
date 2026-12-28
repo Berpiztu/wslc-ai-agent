@@ -14,6 +14,9 @@ internal sealed class ArgumentReader(IReadOnlyList<string> args)
     private readonly HashSet<string> _switches = new(StringComparer.Ordinal);
     private readonly List<string> _words = [];
 
+    /// <summary>The switches written as false: some of Compose's are on until told otherwise.</summary>
+    private readonly HashSet<string> _off = new(StringComparer.Ordinal);
+
     /// <summary>The command, once it has been read, and its options.</summary>
     private string _command = "";
     private ComposeOptions? _options;
@@ -44,7 +47,7 @@ internal sealed class ArgumentReader(IReadOnlyList<string> args)
             }
         }
 
-        return new Arguments(_command, _values, _switches, _words);
+        return new Arguments(_command, _values, _switches, _off, _words);
     }
 
     /// <summary>The command, or a word after it: a service's name, as a rule.</summary>
@@ -145,10 +148,12 @@ internal sealed class ArgumentReader(IReadOnlyList<string> args)
         else if (IsOn(written, value))
         {
             _switches.Add(name);
+            _off.Remove(name);
         }
         else
         {
             _switches.Remove(name);
+            _off.Add(name);
         }
     }
 

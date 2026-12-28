@@ -126,7 +126,7 @@ A development agent is reached the same way:
 
 | Command | What it does | The agent's call |
 |---|---|---|
-| `config` | Prints the file, each line followed by what the agent makes of it as a comment (`# converted: …`, `# NOT SUPPORTED: …`), so the output is still the file. Nothing is run. `-q` prints nothing of the file, as Compose's does; `--services`, `--profiles`, `--images`, `--volumes` and `--variables` print that list instead, a name a line | `POST /projects/plan` |
+| `config` | Prints the file as Compose resolves it: its files merged, its variables read, and every value in one form (`--format json` for JSON, `-o` into a file). What WSLC cannot do of it is said on the error stream. Nothing is run. `--format annotated`, of this command's own, prints the file as it is written, each line followed by what the agent makes of it as a comment (`# converted: …`, `# NOT SUPPORTED: …`). `-q` prints nothing of the file; `--services`, `--profiles`, `--images`, `--volumes`, `--networks`, `--variables` and `--hash` print that instead, a line each | `POST /projects/plan` |
 | `build` | Builds the images the file's services are built from, one after another, and makes nothing else: no network, no volume, no container. Services built from the same context and Dockerfile are built once, and the image takes each one's name. Followed line by line, with what the build prints. `--no-cache` builds every layer again; `--pull` asks the registry for the base images again; `--build-arg NAME=VALUE` gives a build argument, over the file's (by its name alone, with the value this terminal has for it) | `POST /projects/build`, `GET /projects/jobs/{id}` |
 | `up` | Saves the file as a project and starts it: on a project that exists, only what changed is recreated. Followed line by line until it ends. `--force-recreate` recreates the containers of the services named, or of all of them, though nothing changed; `--no-start` creates the containers and leaves them stopped; `--remove-orphans` removes the project's containers whose service the file no longer has (they are named, and kept, without it); a project last saved from another file (two files with the same `name:`) is said, and `Replace it? [y/N]` asked: `-y` answers yes, and without a terminal to ask on nothing else does, so the up stops there; Without `-d` it then stays with the containers it brought up and shows their logs as they are written, each line said by its container, until they have all ended or Ctrl+C, which stops them; with `-d` it comes back once they are up. When one of them could not start, it stays with the ones that run all the same, and ends as the failure it was. An image is built only when it is not there, and `up` says which it did not build: after a change in the sources, `--build` builds them all, from the cache where nothing changed; `--no-build` builds none, and an image that is not there stops the up. `--attach SERVICE` shows the logs of that service alone, `--no-attach SERVICE` leaves its out, and `--attach-dependencies` adds those of the services the named ones depend on; what is brought up is the same | `POST /projects/preview`, `/projects/up`, `GET /projects/jobs/{id}` |
 | `down` | Stops and removes the project's containers and its networks; `-v` its volumes too | `POST /projects/{name}/down` |
@@ -135,6 +135,13 @@ A development agent is reached the same way:
 | `exec` | Runs a command in the container of a service that is running, as Compose does: `exec web bash` opens a shell in it, this console being its terminal, with its colours, its arrows and its Ctrl+C. With `-T`, or when what it reads or prints is a file or another program, there is no terminal, and its output and its errors come apart and byte for byte. `-e`, `-u`, `-w` and `-d` are Compose's; `-it` is taken. It ends with the command's own exit code. Ctrl+C without a terminal leaves the command going inside the container, and so does a lost connection | `GET /containers/{id}/exec/attach` (WebSocket) |
 | `ps` | The project's containers that are running, or all of them with `-a`: name, image, service, status, ports | `GET /containers` |
 | `ls` | The projects with a container running, each with how many are; with `-a`, all the projects, and how many of their containers are in each state | `GET /containers` |
+| `run` | Runs one task in a new container made from a service, as Compose does: `run --rm web npm test`. It has the service's environment, volumes and networks and not its ports (`-P` for those, `-p` for others), what is written after the service in place of its command, and the services it depends on are started first (`--no-deps` for not). This console is its terminal, or its streams are this command's, as with `exec`, and it ends with the task's own code. What is made ready before is said on the error stream. `--rm` removes the container when it ends; without it, it stays stopped, in `ps -a`, and goes with a `down` | `POST /projects/up` (`without`), `POST /projects/run`, `GET /containers/{id}/start/attach` |
+| `create`, `scale` | `create` makes the containers and leaves them stopped. `scale web=3`, and `up --scale web=3`, give a service that many containers (`shop-web-1`, `-2`, `-3`), and a plain `up` goes back to one. A service with a `container_name` has one and no more | `POST /projects/up` |
+| `attach`, `cp`, `export` | `attach` shows what a service's container prints and types to it. `cp web:/etc/app.conf .` and `cp ./site web:/srv` copy between a container and this machine, wherever the agent is; `-` is a tar archive. `export -o web.tar web` writes the container's whole filesystem | `/containers/{id}/attach`, `/archive`, `/export` |
+| `pull`, `push`, `images`, `volumes` | The images of the services pulled, the ones built here pushed, and the images and the volumes of the project listed | `/images/…`, `GET /volumes` |
+| `kill`, `rm`, `wait` | `kill` ends the containers at once, or sends them `-s SIGNAL`; `rm` removes the stopped ones, after asking (`-f` for not); `wait` comes back when they stop, with the code of the last | `/containers/{id}/…` |
+| `stats`, `top`, `port`, `events` | What the containers use, what runs in them, where a port is published, and what happens to them | `/containers`, `/events/recent` |
+| `watch` | Follows the files a service's `develop.watch` names, and copies them in (`sync`), starts it again (`restart`, `sync+restart`), runs something in it (`sync+exec`) or builds it again (`rebuild`); `up --watch` does it beside an `up` | the calls above |
 | `version` | The version of `wslc-compose` and of the agent it talks to | `GET /health` |
 
 **Services by name.** `build`, `up`, `start`, `stop` and `restart` take the
@@ -164,16 +171,15 @@ not have is refused. Against an agent older than this (API level 10) a
 `build` or an `up` with names is refused too: that agent would not see the
 names and would bring up the whole project.
 
-Not there yet, and said so when asked for: `pull`, `run` and the rest of
-Compose's commands, and services' names after `down`, `ps` and `config`.
-The whole list of what is missing is at the end:
+`down web`, `ps web` and `config web` are of those services alone too.
+The list of what is missing is at the end:
 [Not there yet](#not-there-yet).
 
 ## Options
 
 | Option | |
 |---|---|
-| `-f`, `--file FILE` | The Compose file. Without it, the first of `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` in the current folder. One file: several are not merged yet |
+| `-f`, `--file FILE` | The Compose file. Without it, the first of `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` in the current folder. Without `-f`, a `compose.override.yaml` beside it goes over it. Given several times, each file goes over the ones before, as Compose merges them; `include` and `extends` are read, `!reset` and `!override` too |
 | `-p`, `--project-name NAME` | The project. Without it, the file's `name`, then its folder's. With it and no file at hand, the commands that need no file (`down`, `start`, `stop`, `restart`, `ps`) work from any folder |
 | `--project-directory DIR` | The folder the file's relative paths start from; the file's own without it |
 | `--profile NAME` | A profile to take the services of; may be given several times |
@@ -214,16 +220,17 @@ Each option gets one of three things:
   --quiet-pull`; `build -q`, `--with-dependencies`; `down
   --remove-orphans` (a down removes every container of the project);
   `restart --no-deps`; `ps --no-trunc`; `--compatibility`, `--parallel`.
-- **Not there yet**: the command says so, does nothing and ends with exit
-  code `2` (`wslc-compose up has no --no-recreate, --scale yet. Nothing was
-  done.`): going on without one, a script would reach its end having done
-  something else than it asked for. Among them `up --no-recreate`,
-  `--pull POLICY`, `--scale`, `--abort-on-container-exit`,
-  `--exit-code-from`; `start --wait`; `build --push`, `--check`; `down
-  --rmi`; `ps --filter`, `--status`; `config --format`, `-o`; a template in
-  `--format`. Only the few that change nothing of what comes out are let go
-  by, with a warning: `build --builder`, `--memory`, `--provenance`,
-  `--sbom`; `ps --orphans`.
+- **Impossible on WSLC**, since `wslc` has nothing for it: said, with exit
+  code `2` and nothing done. `build --check`, `--print` and `--ssh`; `exec
+  --privileged`; `attach --detach-keys`; `config --resolve-image-digests`
+  and `--lock-image-digests`.
+- **Let go by, with a warning**, since what comes out is the same: `build
+  --builder`, `--memory`, `--provenance`, `--sbom`; `ps --orphans`.
+
+`--format` takes `table` and `json`, and in `ps`, `stats` and `volumes` a
+template as Compose's: `{{.Name}}`, `table {{.Name}}\t{{.State}}`, `{{json .}}`,
+`{{if eq .State "running"}}…{{else}}…{{end}}`, with `lower`, `upper`, `len`,
+`truncate`, `and`, `or`, `not`, `eq` and `ne`. `range` and `with` are refused.
 
 What is refused is what Compose refuses: an option it does not have, one
 of another command (`ps --no-cache`), or a command's own before the command
@@ -237,9 +244,7 @@ does, so what it runs ends as it should; `-t SECONDS`, in `up`, `down`,
 without it, its own time (`stop_grace_period`).
 
 **Only some services.** `up --no-deps web` brings up `web` without the
-services it depends on. The agent's rule stands: a container that is not
-running is not started while a service it depends on is not running, and the
-command says which.
+services it depends on, and starts it though they are not running.
 
 **Until they are ready.** `up --wait` comes back when the services are
 running, or healthy when they have a health check, and fails (exit code `1`)
@@ -302,19 +307,11 @@ where it was asked for.
 Compose on WSLC is new, and this is what it still lacks. We are working on
 it; none of it fails in silence, each is said where it is met.
 
-**Commands.** `attach`, `bridge`, `commit`, `cp`, `create`, `events`,
-`export`, `images`, `kill`, `pause`, `port`, `publish`, `pull`,
-`push`, `rm`, `run`, `scale`, `stats`, `top`, `unpause`, `volumes`, `wait`
-and `watch`: the command answers that it has none yet (exit code `2`). Services' names after `down`,
-`ps` and `config`.
+**Commands.** `bridge`, `commit`, `pause`, `publish` and `unpause` cannot be
+done on WSLC, and each says why. All the others are there.
 
-**Options.** The ones listed above as *Not there yet*
-([Every option Compose has](#every-option-compose-has)): the command says
-which and does nothing.
-
-**Several files as one.** More than one `-f`, a `compose.override.yaml`
-beside the file (the plan says it is there and was not read), `include` and
-`extends`. One file is read, whole.
+**Options.** The ones listed above
+([Every option Compose has](#every-option-compose-has)).
 
 **In the file.** `secrets` and `configs`, `pull_policy`, and a `volumes`
 entry of type `tmpfs` in the long form (the short `tmpfs:` key is taken).

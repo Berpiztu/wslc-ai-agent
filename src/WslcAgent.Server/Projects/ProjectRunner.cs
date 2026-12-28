@@ -84,9 +84,9 @@ public sealed class ProjectRunner(
         return new ProjectPreview(
             plan.Name,
             state.Containers.Count > 0,
-            services.Where(service => !state.Containers.ContainsKey(service.Name)).Select(service => service.Launch.Name).ToList(),
-            services.Where(service => state.Containers.TryGetValue(service.Name, out var existing) && (existing.Config != Hash(service) || stale.Contains(service.Name))).Select(service => service.Launch.Name).ToList(),
-            services.Where(service => state.Containers.TryGetValue(service.Name, out var existing) && existing.Config == Hash(service) && !stale.Contains(service.Name)).Select(service => service.Launch.Name).ToList(),
+            [.. services.Where(service => IsMade(request, service) && !state.Containers.ContainsKey(service.Name)).Select(service => service.Launch.Name), .. NewReplicas(request, services, state).Select(replica => replica.Name)],
+            services.Where(service => state.Containers.TryGetValue(service.Name, out var existing) && IsMade(request, service) && !request.NoRecreate && (Changed(existing, service) || stale.Contains(service.Name))).Select(service => service.Launch.Name).ToList(),
+            services.Where(service => state.Containers.TryGetValue(service.Name, out var existing) && IsMade(request, service) && (request.NoRecreate || (!Changed(existing, service) && !stale.Contains(service.Name)))).Select(service => service.Launch.Name).ToList(),
             Orphans(state, plan).Select(orphan => orphan.Name).ToList(),
             plan.Networks.Where(network => !network.External && !state.Networks.Contains(network.Name)).Select(network => network.Name).ToList(),
             plan.Volumes.Where(volume => !volume.External && !state.Volumes.Contains(volume.Name)).Select(volume => volume.Name).ToList(),
@@ -102,12 +102,43 @@ public sealed class ProjectRunner(
                 .. plan.Volumes.Where(volume => volume.External && !state.Volumes.Contains(volume.Name)).Select(volume => $"volume {volume.Name}"),
             ],
             FormerFile(plan, request.File),
-            services.Where(service => service.Build is not null).Except(builds).Select(service => service.Name).ToList());
+            services.Where(service => service.Build is not null).Except(builds).Select(service => service.Name).ToList(),
+            Surplus(request, services, state).Select(extra => extra.Name).ToList());
     }
 
-    /// <summary>Whether the service's container is recreated though nothing of it changed: asked for, and the service is one of those named, or none was.</summary>
+    /// <summary>How many containers the save leaves of a service: one, unless it says another number.</summary>
+    private static int Wanted(ProjectUpRequest request, ComposeService service) => request.Scale?.TryGetValue(service.Name, out var number) == true ? number : 1;
+
+    /// <summary>The service gets its first container: not the one a run is of, nor one asked for none of.</summary>
+    private static bool IsMade(ProjectUpRequest request, ComposeService service) => service.Name != request.Without && Wanted(request, service) > 0;
+
+    /// <summary>The containers from the second on that are asked for and are not there.</summary>
+    private static List<(ComposeService Service, int Number, string Name)> NewReplicas(ProjectUpRequest request, IEnumerable<ComposeService> services, State state) =>
+        [.. from service in services.Where(service => service.Name != request.Without)
+            from number in Enumerable.Range(2, Math.Max(0, Wanted(request, service) - 1))
+            where !state.Replicas.Any(replica => replica.Service == service.Name && replica.Number == number)
+            select (service, number, ReplicaName(service, number))];
+
+    /// <summary>The containers over the number asked for. A run's services are left as they are.</summary>
+    private static List<Existing> Surplus(ProjectUpRequest request, IEnumerable<ComposeService> services, State state) =>
+        request.Without.Length > 0 ? [] :
+        [
+            .. from service in services
+               from existing in state.Containers.Values.Concat(state.Replicas)
+               where existing.Service == service.Name && existing.Number > Wanted(request, service)
+               orderby existing.Number descending
+               select existing,
+        ];
+
+    /// <summary><c>shop-web-2</c>, after the first one's <c>shop-web-1</c>. A service with a name of its own has one container and no more, as under Compose.</summary>
+    private static string ReplicaName(ComposeService service, int number) =>
+        service.Launch.Name.EndsWith($"-{service.Name}-1", StringComparison.Ordinal)
+            ? $"{service.Launch.Name[..^1]}{number}"
+            : throw new ArgumentException($"{service.Name} has a container_name of its own ({service.Launch.Name}), so there can be only one of it.");
+
+    /// <summary>Whether the service's container is recreated though nothing of it changed: asked for, and the service is one of those named, or none was; or it is one they depend on, and those were asked for.</summary>
     internal static bool Forced(ProjectUpRequest request, string service) =>
-        request.ForceRecreate && (request.File.Services is not { Count: > 0 } named || named.Contains(service, StringComparer.Ordinal));
+        request.File.Services is { Count: > 0 } named && !named.Contains(service, StringComparer.Ordinal) ? request.RecreateDependencies : request.ForceRecreate;
 
     /// <summary>
     /// The services whose image a save builds, of those with a <c>build</c>,
@@ -181,7 +212,8 @@ public sealed class ProjectRunner(
 
         // Checked here, and not only by the client that asked first: one too old to ask would
         // replace the project's file without a word, and leave its other containers over.
-        if (!request.ReplaceFile && FormerFile(plan, request.File) is { } former)
+        // A run leaves the project's file as it is.
+        if (!request.ReplaceFile && request.Without.Length == 0 && FormerFile(plan, request.File) is { } former)
         {
             throw new InvalidOperationException(
                 $"Project {plan.Name} was last saved from {former}, and this file would take its place. Nothing was done. "
@@ -331,12 +363,19 @@ public sealed class ProjectRunner(
         var newVolumes = plan.Volumes.Where(volume => !state.Volumes.Contains(volume.Name)).ToList();
         var builds = await ToBuildAsync(services, request.Build, stop);
         var orphans = request.RemoveOrphans ? Orphans(state, plan) : new List<Existing>();
-        job.Expect(newNetworks.Count + newVolumes.Count + builds.Count + services.Count + orphans.Count);
+        var surplus = Surplus(request, services, state);
+        var replicas = services.Where(service => service.Name != request.Without).Sum(service => Math.Max(0, Wanted(request, service) - 1));
+        await RequireImagesAsync(request, services, builds, stop);
+        job.Expect(newNetworks.Count + newVolumes.Count + builds.Count + services.Count + replicas + surplus.Count + orphans.Count);
 
         // Kept before anything is made, not once all of it is: a save that fails half way leaves
         // the project on the machine, in the list with its containers, and its file has to be
         // there with it, the very one that was tried, to be opened, read and mended.
-        store.Keep(plan, request.File with { Services = Kept(plan, request, state) });
+        // A run changes nothing of the project that is kept: it only leaves one when there is none.
+        if (request.Without.Length == 0 || store.Read(plan.Name) is null)
+        {
+            store.Keep(plan, request.File with { Services = Kept(plan, request, state) });
+        }
 
         foreach (var network in newNetworks)
         {
@@ -348,20 +387,43 @@ public sealed class ProjectRunner(
             await VolumeAsync(job, plan, volume, stop);
         }
 
+        await PullAsync(job, request, services, stop);
         foreach (var same in Together(builds))
         {
             await BuildAsync(job, same, stop);
         }
 
-        var images = await PatchesAsync(plan, job.Note, settle: true, stop);
+        var images = await PatchesAsync(plan, job.Note, settle: request.Without.Length == 0, stop);
         foreach (var service in services)
         {
+            // A run waits for what its service waits for, though its container is made apart.
             if (request.Start)
             {
                 await DependenciesAsync(job, plan, service, stop);
             }
 
-            await ContainerAsync(job, plan, service, images.GetValueOrDefault(service.Name, service.Launch.Image), state, request, stop);
+            var image = images.GetValueOrDefault(service.Name, service.Launch.Image);
+            if (IsMade(request, service))
+            {
+                await ContainerAsync(job, plan, service, image, state.Containers.GetValueOrDefault(service.Name), 1, request, stop);
+            }
+
+            foreach (var number in service.Name == request.Without ? [] : Enumerable.Range(2, Math.Max(0, Wanted(request, service) - 1)))
+            {
+                await ContainerAsync(job, plan, service, image, state.Replicas.FirstOrDefault(replica => replica.Service == service.Name && replica.Number == number), number, request, stop);
+            }
+        }
+
+        foreach (var extra in surplus)
+        {
+            job.Say($"Removing {extra.Name}");
+            if (extra.Running)
+            {
+                await containers.StopAsync(extra.Id, stop, request.Timeout);
+            }
+
+            await containers.RemoveAsync(extra.Id, force: true, stop);
+            job.Advance();
         }
 
         // Never without the caller having been asked: a container is not removed for having left a file.
@@ -372,7 +434,39 @@ public sealed class ProjectRunner(
             job.Advance();
         }
 
-        job.Say(request.Start ? "Started" : "Saved");
+        job.Say(request.Without.Length > 0 ? "Ready" : request.Start ? "Started" : "Saved");
+    }
+
+    /// <summary>With <c>pull: never</c>, an image that is neither there nor built refuses the save before anything is made.</summary>
+    private async Task RequireImagesAsync(ProjectUpRequest request, List<ComposeService> services, List<ComposeService> builds, CancellationToken stop)
+    {
+        if (request.Pull is not ("" or "always" or "missing" or "never"))
+        {
+            throw new ArgumentException($"pull is 'always', 'missing' or 'never', not '{request.Pull}'.");
+        }
+
+        foreach (var image in request.Pull == "never" ? services.Except(builds).Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal) : [])
+        {
+            if (await IdAsync(image, stop) is not { Length: > 0 })
+            {
+                throw new InvalidOperationException($"Not on this machine, and asked not to pull: {image}. Nothing was done.");
+            }
+        }
+    }
+
+    /// <summary>The images that are not built pulled again, when asked; and the one a run is of when it is missing, since its container is made with nobody to say how the pull goes.</summary>
+    private async Task PullAsync(Job job, ProjectUpRequest request, List<ComposeService> services, CancellationToken stop)
+    {
+        foreach (var image in services
+            .Where(service => service.Build is null && (request.Pull == "always" || service.Name == request.Without))
+            .Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal))
+        {
+            if (request.Pull == "always" || await IdAsync(image, stop) is not { Length: > 0 })
+            {
+                job.Say($"Pulling {image}");
+                await wslc.StreamAsync(["image", "pull", image], job.Add, stop);
+            }
+        }
     }
 
     /// <summary>
@@ -394,6 +488,9 @@ public sealed class ProjectRunner(
         var all = before
             .Concat(plan.Services.Where(service => service.Enabled).Select(service => service.Name))
             .ToHashSet(StringComparer.Ordinal);
+
+        // One with no container is not missing when none was asked for.
+        all.ExceptWith(plan.Services.Where(service => !IsMade(request, service)).Select(service => service.Name));
 
         // In the file's order, and only what the file still has: a name it lost would be refused at the next reading.
         return [.. plan.Services.Select(service => service.Name).Where(all.Contains)];
@@ -804,12 +901,19 @@ public sealed class ProjectRunner(
     /// The service's container: made, left as it is, started, or recreated when the service changed.
     /// It runs <paramref name="image"/>, its file's or the patch it was moved to; its mark is of the service as its file has it.
     /// </summary>
-    private async Task ContainerAsync(Job job, ComposePlan plan, ComposeService service, string image, State state, ProjectUpRequest request, CancellationToken stop)
+    private async Task ContainerAsync(Job job, ComposePlan plan, ComposeService service, string image, Existing? existing, int number, ProjectUpRequest request, CancellationToken stop)
     {
         var start = request.Start;
         var forced = Forced(request, service.Name);
         var launch = service.Launch with { Image = image, Project = $"{plan.Name}/{service.Name}", ProjectConfig = Hash(service), Start = start };
-        if (!state.Containers.TryGetValue(service.Name, out var existing))
+        if (number > 1)
+        {
+            launch = launch with { Name = ReplicaName(service, number), ProjectNumber = number };
+        }
+
+        // Asked for alone, it starts though what it depends on does not run.
+        var alone = request.File.NoDependencies;
+        if (existing is null)
         {
             // Created, and then started, as Compose does it, and not run in one step: a container
             // that cannot start (its port is taken) is then left made and stopped, to be started once
@@ -820,10 +924,10 @@ public sealed class ProjectRunner(
             if (start)
             {
                 job.Say($"Starting {launch.Name}");
-                await containers.StartAsync(launch.Name, stop);
+                await containers.StartAsync(launch.Name, stop, alone);
             }
         }
-        else if (forced || existing.Config != launch.ProjectConfig || await ImageChangedAsync(existing, launch.Image, stop))
+        else if (!request.NoRecreate && (forced || Changed(existing, service) || await ImageChangedAsync(existing, launch.Image, stop)))
         {
             // Not stopped half way: a recreate cut short could leave neither the old container nor the new one.
             // The file is what the container is made from again, whatever was changed in it by hand;
@@ -831,14 +935,14 @@ public sealed class ProjectRunner(
             // Recreated too when the file says the same and its image does not: built again, or pulled
             // anew, since the container was made. A container goes on running the image it was made
             // from, so without this an up after a build left the old code running, saying "unchanged".
-            job.Say(!forced && existing.Config == launch.ProjectConfig ? $"Recreating {existing.Name}: its image changed" : $"Recreating {existing.Name}");
+            job.Say(!forced && !Changed(existing, service) ? $"Recreating {existing.Name}: its image changed" : $"Recreating {existing.Name}");
             await containers.RecreateAsync(existing.Id, publishing.Keeping(existing.Name, launch), CancellationToken.None, request.Timeout);
             stop.ThrowIfCancellationRequested();
         }
         else if (start && !existing.Running)
         {
             job.Say($"Starting {existing.Name}");
-            await containers.StartAsync(existing.Id, stop);
+            await containers.StartAsync(existing.Id, stop, alone);
         }
         else
         {
@@ -898,12 +1002,24 @@ public sealed class ProjectRunner(
     /// file's, and its container is nobody's orphan.
     /// </summary>
     private static List<Existing> Orphans(State state, ComposePlan plan) =>
-        state.Containers.Values.Where(existing => plan.Services.All(service => service.Name != existing.Service)).ToList();
+        state.Containers.Values.Concat(state.Replicas).Where(existing => plan.Services.All(service => service.Name != existing.Service)).ToList();
 
     /// <summary>The service as it was read, in a few characters: what its container carries, and what a later save compares.</summary>
-    private static string Hash(ComposeService service)
+    /// <remarks>
+    /// A build context sent by a client is named by what is in it, so its name
+    /// is left out: sources that changed and were not built make no other
+    /// container, and once they are built it is the image that says so.
+    /// </remarks>
+    internal static string Hash(ComposeService service) =>
+        HashOf(service, service.Build is { } build && (build.Context.Length == 0 || ProjectContexts.IsSent(build.Context)) ? build with { Context = "" } : service.Build);
+
+    /// <summary>The container was made from something else than the service says now. One made when a sent context's name counted is known by that too.</summary>
+    private static bool Changed(Existing existing, ComposeService service) =>
+        existing.Config != Hash(service) && existing.Config != HashOf(service, service.Build);
+
+    private static string HashOf(ComposeService service, ComposeBuild? build)
     {
-        var text = JsonSerializer.Serialize(new { Launch = service.Launch with { Start = true, Project = "", ProjectConfig = "" }, service.Build });
+        var text = JsonSerializer.Serialize(new { Launch = service.Launch with { Start = true, Project = "", ProjectConfig = "" }, Build = build });
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 
@@ -912,23 +1028,33 @@ public sealed class ProjectRunner(
     {
         var result = await wslc.RunAsync(["container", "list", "--all", "--no-trunc", "--filter", $"label={ProjectLabels.Project}={plan.Name}", "--format", "json"], cancellationToken: cancellationToken);
         var existing = new Dictionary<string, Existing>(StringComparer.Ordinal);
+        var replicas = new List<Existing>();
         foreach (var row in WslcJson.ParseRows(result.Stdout))
         {
             var (_, service, config) = ProjectLabels.Of(row.GetString("Labels"));
             if (service.Length > 0)
             {
-                existing[service] = new Existing(row.GetString("ID"), row.GetString("Names"), service, config, row.GetString("State") == "running");
+                var number = ProjectLabels.NumberOf(row.GetString("Labels"));
+                var container = new Existing(row.GetString("ID"), row.GetString("Names"), service, config, row.GetString("State") == "running", number);
+                if (number > 1)
+                {
+                    replicas.Add(container);
+                }
+                else
+                {
+                    existing[service] = container;
+                }
             }
         }
 
         var networkNames = (await networks.ListAsync(cancellationToken)).Networks.Select(network => network.Name).ToHashSet(StringComparer.Ordinal);
         var volumeNames = (await volumes.ListAsync(cancellationToken)).Volumes.Select(volume => volume.Name).ToHashSet(StringComparer.Ordinal);
-        return new State(existing, networkNames, volumeNames);
+        return new State(existing, replicas, networkNames, volumeNames);
     }
 
-    private sealed record Existing(string Id, string Name, string Service, string Config, bool Running);
+    private sealed record Existing(string Id, string Name, string Service, string Config, bool Running, int Number);
 
-    private sealed record State(Dictionary<string, Existing> Containers, HashSet<string> Networks, HashSet<string> Volumes);
+    private sealed record State(Dictionary<string, Existing> Containers, List<Existing> Replicas, HashSet<string> Networks, HashSet<string> Volumes);
 
     /// <summary>One save: the step it is at, how far it has got, and what it has printed.</summary>
     private sealed class Job(string id, string name)

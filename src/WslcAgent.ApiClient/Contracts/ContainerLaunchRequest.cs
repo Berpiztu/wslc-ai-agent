@@ -138,6 +138,10 @@ public sealed record ContainerLaunchRequest
     /// <summary>The service as its file had it when the container was made, in a few characters; set by the project's save alone, so a container edited by hand no longer matches its file and the next save puts it back.</summary>
     public string ProjectConfig { get; init; } = "";
 
+    /// <summary>Which of its service's containers it is when there are several, from 2 on; 0 for the first or the only one. Left out of what is written then, so a service reads as it always did.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ProjectNumber { get; init; }
+
     /// <summary>Start the container (run detached) rather than only create it.</summary>
     public bool Start { get; init; } = true;
 }

@@ -15,19 +15,7 @@ internal sealed partial class Commands
             throw new CommandFailed($"The agent at {agent.Address} is older than this wslc-compose and has no exec. Update the agent.");
         }
 
-        var service = arguments.Services[0];
-        var project = await _file.ProjectNameAsync(Stop);
-        if (arguments.Number(Arguments.IndexOption) is > 1 and var index)
-        {
-            // A service has one container here.
-            throw new CommandFailed($"service \"{service}\" is not running container #{index}");
-        }
-
-        if ((await Api.GetProjectContainersAsync(project, Stop)).FirstOrDefault(member => member.Service == service && member.Running) is not { } container)
-        {
-            throw new CommandFailed($"service \"{service}\" is not running");
-        }
-
+        var container = (await RunningAsync(arguments.Services[0]))[0];
         if (DryRun([$"would run in container {container.Name}: {string.Join(' ', arguments.Inside)}"]))
         {
             return Program.Ok;

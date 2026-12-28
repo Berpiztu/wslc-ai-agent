@@ -141,7 +141,7 @@ public sealed partial class ProjectService(INetworkService? networks = null, IVo
         if (path.Length == 0)
         {
             return request.Yaml.Trim().Length > 0
-                ? Noted(ComposeReader.Read(request.Yaml, Source(request, context, there, sent)), notes)
+                ? Noted(ComposeReader.Read(Whole(request.Yaml, (request.ClientFolder ?? "").Trim() is { Length: > 0 } written ? written : context, request), Source(request, context, there, sent)), notes)
                 : throw new ArgumentException("A Compose file is required: its path on this machine, or its text.");
         }
 
@@ -149,11 +149,11 @@ public sealed partial class ProjectService(INetworkService? networks = null, IVo
         var beside = Path.GetDirectoryName(file) ?? "";
         var folder = context.Length > 0 ? context : beside;
         var name = Path.GetFileName(file);
-        var plan = ComposeReader.Read(File.ReadAllText(file), Source(request, folder, there, sent), file);
+        var plan = ComposeReader.Read(Whole(File.ReadAllText(file), beside, request), Source(request, folder, there, sent), file);
 
-        // Compose would merge the override over the file. Until the agent does, the plan says whose it is.
+        // Read over the file only when it is asked for, as wslc-compose does when it is given no file: otherwise the plan says whose it is.
         var overriding = Path.Combine(beside, Path.GetFileNameWithoutExtension(name) + ".override" + Path.GetExtension(name));
-        if (File.Exists(overriding))
+        if (File.Exists(overriding) && !(request.Others ?? []).Any(other => string.Equals(other.Path, overriding, StringComparison.OrdinalIgnoreCase)))
         {
             notes.Add($"{Path.GetFileName(overriding)} is beside the file and is not read yet: this is the plan of {name} alone.");
         }
@@ -169,6 +169,16 @@ public sealed partial class ProjectService(INetworkService? networks = null, IVo
 
         return Noted(plan, notes);
     }
+
+    /// <summary>The file with the others over it, and with what they include and extend: files of the caller's, sent with it, or of this machine.</summary>
+    private static string Whole(string text, string folder, ComposePlanRequest request) =>
+        ComposeFiles.Whole(
+        [
+            new ComposeFiles.Written(text, folder),
+            .. (request.Others ?? []).Select(other => other.Path.Trim() is { Length: > 0 } path
+                ? new ComposeFiles.Written(ReadFile(path) ?? throw new ArgumentException($"Not a file on this machine: {path}"), Path.GetDirectoryName(Path.GetFullPath(path)) ?? folder)
+                : new ComposeFiles.Written(other.Yaml, folder)),
+        ], path => request.Files?.FirstOrDefault(file => string.Equals(file.Key, path, StringComparison.OrdinalIgnoreCase)).Value ?? ReadFile(path));
 
     /// <summary>The plan with what is to be said of the file as a whole, among its warnings and above its lines.</summary>
     private static ComposePlan Noted(ComposePlan plan, List<string> notes) =>
@@ -288,7 +298,7 @@ public sealed partial class ProjectService(INetworkService? networks = null, IVo
         }
 
         var services = (request.Services ?? []).Select(name => name.Trim()).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
-        return new ComposeSource(request.Name, folder, variables, (request.Profiles ?? []).ToHashSet(StringComparer.Ordinal), ReadFile, ListFolder, services, there?.Networks, there?.Volumes, sent, request.NoDependencies);
+        return new ComposeSource(request.Name, folder, variables, (request.Profiles ?? []).ToHashSet(StringComparer.Ordinal), ReadFile, ListFolder, services, there?.Networks, there?.Volumes, sent, request.NoDependencies, request.Model);
     }
 
     private static string? ReadFile(string path) => File.Exists(path) ? File.ReadAllText(path) : null;

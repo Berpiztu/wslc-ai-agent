@@ -72,20 +72,74 @@ internal sealed class Arguments
     public const string Remove = "rm";
     public const string Tty = "tty";
     public const string IndexOption = "index";
-    public const string Privileged = "privileged";
+    public const string EnvFromFile = "env-from-file";
+    public const string Entrypoint = "entrypoint";
+    public const string LabelOption = "label";
+    public const string NameOption = "name";
+    public const string CapAdd = "cap-add";
+    public const string CapDrop = "cap-drop";
+    public const string ServicePorts = "service-ports";
+    public const string UseAliases = "use-aliases";
+
+    // Of the other commands.
+    public const string AbortOnExit = "abort-on-container-exit";
+    public const string AbortOnFailure = "abort-on-container-failure";
+    public const string Aggregate = "aggregate";
+    public const string AllProjects = "all-projects";
+
+    /// <summary>The format of <c>config</c> that is this command's own: the file as it is, each line with what it becomes on WSLC.</summary>
+    public const string Annotated = "annotated";
+    public const string AlwaysRecreateDeps = "always-recreate-deps";
+    public const string DownProject = "down-project";
+    public const string EnvironmentOption = "environment";
+    public const string ExitCodeFrom = "exit-code-from";
+    public const string Filter = "filter";
+    public const string FollowLink = "follow-link";
+    public const string Force = "force";
+    public const string HashOption = "hash";
+    public const string IgnoreBuildable = "ignore-buildable";
+    public const string IgnoreMissing = "ignore-missing";
+    public const string IgnorePullFailures = "ignore-pull-failures";
+    public const string IncludeDeps = "include-deps";
+    public const string JsonOption = "json";
+    public const string Models = "models";
+    public const string Networks = "networks";
+    public const string NoInterpolate = "no-interpolate";
+    public const string NoRecreate = "no-recreate";
+    public const string NoStdin = "no-stdin";
+    public const string NoStream = "no-stream";
+    public const string NoUp = "no-up";
+    public const string Output = "output";
+    public const string Policy = "policy";
+    public const string Protocol = "protocol";
+    public const string PushOption = "push";
+    public const string Rmi = "rmi";
+    public const string ScaleOption = "scale";
+    public const string Signal = "signal";
+    public const string SigProxy = "sig-proxy";
+    public const string Status = "status";
+    public const string StopFirst = "stop";
+    public const string Until = "until";
+    public const string WatchOption = "watch";
     public const string User = "user";
     public const string Volume = "volume";
     public const string WorkingFolder = "workdir";
 
-    /// <summary>The commands that take services' names after them, and are then of those services alone.</summary>
-    private static readonly string[] OfServices = ["build", "up", "start", "stop", "restart", "logs", "exec"];
+    /// <summary>How many words a command takes after it, when it is not any number of services' names: the least and the most, and what they are.</summary>
+    private static readonly Dictionary<string, (int Least, int Most, string What)> Words = new(StringComparer.Ordinal)
+    {
+        ["attach"] = (1, 1, "a service"), ["cp"] = (2, 2, "what to copy and where to, one of them SERVICE:PATH"), ["exec"] = (2, int.MaxValue, "a service and the command to run in its container"),
+        ["export"] = (1, 1, "a service"), ["ls"] = (0, 0, "no service's name: it is of every project"), ["port"] = (1, 2, "a service and one of its ports"),
+        ["run"] = (1, int.MaxValue, "a service"), ["scale"] = (1, int.MaxValue, "SERVICE=NUMBER"), ["version"] = (0, 0, "no service's name"), ["wait"] = (1, int.MaxValue, "a service"),
+    };
 
     private readonly Dictionary<string, List<string>> _values;
     private readonly HashSet<string> _switches;
+    private readonly HashSet<string> _off;
     private readonly List<string> _rest;
 
-    public Arguments(string command, Dictionary<string, List<string>> values, HashSet<string> switches, List<string> rest) =>
-        (Command, _values, _switches, _rest) = (command, values, switches, rest);
+    public Arguments(string command, Dictionary<string, List<string>> values, HashSet<string> switches, HashSet<string> off, List<string> rest) =>
+        (Command, _values, _switches, _off, _rest) = (command, values, switches, off, rest);
 
     /// <summary>The command; empty when none was written.</summary>
     public string Command { get; }
@@ -105,7 +159,7 @@ internal sealed class Arguments
     public IReadOnlyList<string> EnvFiles => Values(EnvFileOption);
 
     /// <summary>The services named after the command: it is of them alone. None, of the whole project.</summary>
-    public IReadOnlyList<string> Services => RunsInside(Command) ? [.. _rest.Take(1)] : _rest;
+    public IReadOnlyList<string> Services => RunsInside(Command) ? [.. _rest.Take(1)] : Command == "scale" ? [.. Scales.Keys] : _rest;
 
     /// <summary>What to run inside the container, as it was written after the service of a <c>run</c> or an <c>exec</c>; empty for the service's own command.</summary>
     public IReadOnlyList<string> Inside => RunsInside(Command) ? [.. _rest.Skip(1)] : [];
@@ -137,6 +191,9 @@ internal sealed class Arguments
     public string Format => One(FormatOption);
 
     public bool Has(string option) => _switches.Contains(option);
+
+    /// <summary>A switch that is on by itself, put off (<c>--sig-proxy=false</c>).</summary>
+    public bool IsOff(string option) => _off.Contains(option);
 
     /// <summary>
     /// The options given that this command does not do yet, and that would
@@ -173,24 +230,24 @@ internal sealed class Arguments
     /// </summary>
     public void Check()
     {
-        if (ComposeOptions.Missing(Command))
+        if (ComposeOptions.WhyNot(Command) is { } why)
         {
-            throw new UsageException($"wslc-compose has no '{Command}' yet.");
+            throw new UsageException($"'{Command}' cannot be done on WSLC: {why}.");
         }
 
-        if (ComposeOptions.Of(Command) is null)
+        if (ComposeOptions.Of(Command) is not { } known)
         {
             throw new UsageException($"Unknown command: {Command}");
         }
 
-        if (Command == "exec" && _rest.Count < 2)
+        if (Given.FirstOrDefault(option => known.Never.Contains(option)) is { } never)
         {
-            throw new UsageException("'exec' takes a service and the command to run in its container.");
+            throw new UsageException($"wslc-compose {Command} cannot do --{never}: wslc has nothing for it. Nothing was done.");
         }
 
-        if (Command == "exec" && Has(Privileged))
+        if (Words.TryGetValue(Command, out var words) && (_rest.Count < words.Least || _rest.Count > words.Most))
         {
-            throw new UsageException("wslc cannot give a command extended privileges: exec has no --privileged on WSLC. Nothing was done.");
+            throw new UsageException($"'{Command}' takes {words.What}.");
         }
 
         if (NotThereYet is { Count: > 0 } missing)
@@ -198,30 +255,52 @@ internal sealed class Arguments
             throw new UsageException($"wslc-compose {Command} has no {string.Join(", ", missing.Select(option => $"--{option}"))} yet. Nothing was done.");
         }
 
-        if (Command is "ps" or "ls" && Format is not ("" or "table" or "json"))
+        if (Format is not ("" or "json") && !(Command == "config" && Format == Annotated) && !(Command is "ps" or "stats" or "volumes" && OutputTemplate.Is(Format)) && Format != (Command switch { "config" => "yaml", "version" => "pretty", _ => "table" }))
         {
-            throw new UsageException($"wslc-compose {Command} has --format table and json, and not '{Format}' yet. Nothing was done.");
+            throw new UsageException($"wslc-compose {Command} has --format {(Command == "config" ? "yaml" : Command == "version" ? "pretty" : "table")} and json{(Command is "ps" or "stats" or "volumes" ? ", and templates ({{.Name}})" : "")}, not '{Format}'. Nothing was done.");
+        }
+
+        if (Last(Rmi) is not ("" or "local" or "all"))
+        {
+            throw new UsageException($"--rmi takes local or all, not '{Last(Rmi)}'.");
         }
 
         _ = (Seconds(TimeoutOption), Seconds(WaitTimeout), Number(IndexOption));
-        if (_rest.Count > 0 && !OfServices.Contains(Command, StringComparer.Ordinal))
+        _ = Scales;
+        if (Command is "up" or "create")
         {
-            throw new UsageException($"'{Command}' is of the whole project: it takes no service's name ({string.Join(' ', _rest)}).");
-        }
-
-        if (Values(FileOption).Count > 1)
-        {
-            throw new UsageException("One Compose file at a time: several are not merged yet.");
-        }
-
-        if (Command == "up")
-        {
+            NotTogether(ForceRecreate, NoRecreate);
+            NotTogether(AlwaysRecreateDeps, NoRecreate);
+            NotTogether(Detach, AbortOnExit);
+            NotTogether(Detach, AbortOnFailure);
+            NotTogether(Detach, ExitCodeFrom);
+            NotTogether(Detach, WatchOption);
+            NotTogether(AbortOnExit, AbortOnFailure);
+            NotTogether(NoBuild, WatchOption);
             NotTogether(BuildImages, NoBuild);
             NotTogether(Attach, AttachDependencies);
             NotTogether(Detach, Attach);
             NotTogether(Detach, AttachDependencies);
             NotTogether(Wait, Attach);
             NotTogether(Wait, AttachDependencies);
+        }
+    }
+
+    /// <summary>How many containers of each service were asked for: <c>--scale web=2</c>, or the words of a <c>scale</c>.</summary>
+    public Dictionary<string, int> Scales
+    {
+        get
+        {
+            var scales = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var pair in Command == "scale" ? _rest : Values(ScaleOption))
+            {
+                var at = pair.IndexOf('=');
+                scales[at > 0 ? pair[..at] : ""] = at > 0 && int.TryParse(pair[(at + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+                    ? number
+                    : throw new UsageException($"A scale is SERVICE=NUMBER, not '{pair}'.");
+            }
+
+            return scales;
         }
     }
 

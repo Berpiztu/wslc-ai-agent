@@ -9,7 +9,8 @@ public interface IContainerService
     Task<ContainerListResponse> ListAsync(bool all, bool helpers = false, CancellationToken cancellationToken = default, bool stats = true);
 
     /// <summary><c>wslc container start</c>. <paramref name="container"/> is a name or id.</summary>
-    Task StartAsync(string container, CancellationToken cancellationToken = default);
+    /// <param name="alone">Though a service it depends on is not running (<c>up --no-deps</c>).</param>
+    Task StartAsync(string container, CancellationToken cancellationToken = default, bool alone = false);
 
     /// <summary><c>wslc container stop [-t SECONDS]</c>; <paramref name="timeout"/> is what it is given before it is killed, null for its own.</summary>
     Task StopAsync(string container, CancellationToken cancellationToken = default, int? timeout = null);
@@ -17,11 +18,16 @@ public interface IContainerService
     /// <summary><c>wslc container restart [-t SECONDS]</c>; <paramref name="timeout"/> as for a stop.</summary>
     Task RestartAsync(string container, CancellationToken cancellationToken = default, int? timeout = null);
 
+    /// <summary>What runs in the container, as the session it is in sees it, a line a process under a line of titles; so it is known whatever its image has.</summary>
+    Task<IReadOnlyList<string>> ProcessesAsync(string container, CancellationToken cancellationToken = default);
+
     /// <summary><c>wslc container kill</c>: no grace period. Destructive for the process, not the container.</summary>
-    Task KillAsync(string container, CancellationToken cancellationToken = default);
+    /// <param name="signal">Another signal than the one that ends it (<c>HUP</c>); empty for that one.</param>
+    Task KillAsync(string container, CancellationToken cancellationToken = default, string signal = "");
 
     /// <summary><c>wslc container rm [--force]</c>; without <paramref name="force"/> a running container is refused. Destructive: callers confirm with the user first.</summary>
-    Task RemoveAsync(string container, bool force = false, CancellationToken cancellationToken = default);
+    /// <param name="volumes">Its anonymous volumes too.</param>
+    Task RemoveAsync(string container, bool force = false, CancellationToken cancellationToken = default, bool volumes = false);
 
     /// <summary><c>wslc container create OPTIONS image [command]</c>, then the extra networks and the restart policy.</summary>
     Task<ContainerCreated> CreateAsync(ContainerLaunchRequest request, CancellationToken cancellationToken = default);

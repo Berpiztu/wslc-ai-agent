@@ -25,8 +25,22 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     /// <summary>The level from which it takes the time to stop, a forced recreate, services without the ones they depend on, and a build's arguments.</summary>
     private const int TakesChoices = 62;
 
+    /// <summary>The level from which it has the rest of Compose's commands and options.</summary>
+    private const int HasTheRest = 65;
+
+    /// <summary>What an agent before that has nothing behind, or would let go by without a word.</summary>
+    private static readonly string[] New =
+        [Arguments.ScaleOption, Arguments.NoRecreate, Arguments.Rmi, Arguments.Signal, Arguments.NoInterpolate, Arguments.HashOption, Arguments.Output, Arguments.IndexOption];
+
     public Task<int> RunAsync()
     {
+        if (agent.ApiLevel < HasTheRest
+            && (arguments.Command is "run" or "attach" or "cp" or "export" or "scale" or "watch" or "rm" || New.Any(arguments.IsGiven) || arguments.Values(Arguments.FileOption).Count > 1
+                || (arguments.Command == "down" && arguments.Services.Count > 0) || (arguments.Command is "up" or "create" && arguments.IsGiven(Arguments.Pull))))
+        {
+            throw new CommandFailed($"The agent at {agent.Address} is older than this wslc-compose and cannot do this. Update the agent.");
+        }
+
         // An older agent would read the request without them and do something else than was asked.
         string[] choices = [Arguments.TimeoutOption, Arguments.ForceRecreate, Arguments.BuildArg, .. arguments.Command == "up" ? [Arguments.NoDeps] : Array.Empty<string>()];
         return agent.ApiLevel < TakesChoices && choices.FirstOrDefault(arguments.IsGiven) is { } choice
@@ -36,18 +50,36 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
     private Task<int> CommandAsync() => arguments.Command switch
     {
-        "config" => ConfigAsync(),
+        "attach" => AttachAsync(),
         "build" => OfTheServicesAsked(BuildAsync),
-        "up" => OfTheServicesAsked(UpAsync),
+        "config" => ConfigAsync(),
+        "cp" => CopyAsync(),
+        "create" => OfTheServicesAsked(UpAsync),
         "down" => DownAsync(),
-        "start" => VerbAsync("start", "Started"),
-        "stop" => VerbAsync("stop", "Stopped"),
-        "restart" => VerbAsync("restart", "Restarted"),
-        "logs" => LogsAsync(),
+        "events" => EventsAsync(),
         "exec" => ExecAsync(),
-        "ps" => PsAsync(),
+        "export" => ExportAsync(),
+        "images" => ImagesAsync(),
+        "kill" => KillAsync(),
+        "logs" => LogsAsync(),
         "ls" => LsAsync(),
+        "port" => PortAsync(),
+        "ps" => PsAsync(),
+        "pull" => PullAsync(),
+        "push" => PushAsync(),
+        "restart" => VerbAsync("restart", "Restarted"),
+        "rm" => RemoveAsync(),
+        "run" => RunServiceAsync(),
+        "scale" => OfTheServicesAsked(UpAsync),
+        "start" => VerbAsync("start", "Started"),
+        "stats" => StatsAsync(),
+        "stop" => VerbAsync("stop", "Stopped"),
+        "top" => TopAsync(),
+        "up" => OfTheServicesAsked(UpAsync),
         "version" => VersionAsync(),
+        "volumes" => VolumesAsync(),
+        "wait" => WaitAsync(),
+        "watch" => WatchAsync(),
         _ => throw new UsageException($"Unknown command: {arguments.Command}"),
     };
 
@@ -70,6 +102,26 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> ConfigAsync()
     {
         var (_, plan) = await _file.ReadAsync(Stop);
+        if (plan.Model is { } json && !arguments.Has(Arguments.Quiet) && !arguments.IsGiven(Arguments.HashOption) && Listed(plan) is null)
+        {
+            foreach (var lost in plan.Unsupported)
+            {
+                Terminal.Lost(lost);
+            }
+
+            var text = arguments.Format == "json" ? json : plan.ModelYaml ?? "";
+            if (arguments.Last(Arguments.Output) is { Length: > 0 } output)
+            {
+                await File.WriteAllTextAsync(Path.GetFullPath(output), text.TrimEnd() + "\n", Stop);
+            }
+            else
+            {
+                Terminal.Line(text.TrimEnd());
+            }
+
+            return Program.Ok;
+        }
+
         if (Listed(plan) is { } names)
         {
             // One of Compose's lists was asked for instead of the file: the names, one a line.
@@ -110,6 +162,10 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         : arguments.Has(Arguments.ProfileNames) ? plan.Services.SelectMany(service => service.Profiles).Distinct(StringComparer.Ordinal)
         : arguments.Has(Arguments.Images) ? plan.Services.Where(service => service.Enabled).Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal)
         : arguments.Has(Arguments.Volumes) ? plan.Volumes.Select(volume => volume.Key)
+        : arguments.Has(Arguments.Networks) ? plan.Networks.Select(network => network.Key)
+        : arguments.Has(Arguments.Models) ? []
+        : arguments.Has(Arguments.EnvironmentOption) ? plan.Variables.Where(variable => variable.Set).Select(variable => $"{variable.Name}={variable.Value}")
+        : arguments.IsGiven(Arguments.HashOption) ? HashesOf(plan)
         : arguments.Has(Arguments.Variables) ? plan.Variables.Select(variable => $"{variable.Name}={variable.Value}")
         : null;
 
@@ -222,7 +278,20 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         }
 
         var build = new ProjectBuildRequest(request, NoCache: arguments.Has(Arguments.NoCache), Pull: arguments.Has(Arguments.Pull), Args: Assigned(Arguments.BuildArg));
-        return await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.BuildProjectAsync(build, Stop));
+        var ended = await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.BuildProjectAsync(build, Stop));
+        foreach (var image in ended == Program.Ok && arguments.Has(Arguments.PushOption) ? Built(plan).Keys.ToList() : [])
+        {
+            await PushedAsync(image);
+        }
+
+        return ended;
+    }
+
+    /// <summary>Each service named with <c>--hash</c>, or all of them (<c>*</c>), with what it was read as in a few characters.</summary>
+    private IEnumerable<string> HashesOf(ComposePlan plan)
+    {
+        var asked = arguments.Last(Arguments.HashOption).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return (plan.Hashes ?? new Dictionary<string, string>()).Where(hash => asked.Contains("*") || asked.Contains(hash.Key)).Select(hash => $"{hash.Key} {hash.Value}");
     }
 
     /// <summary>The service each image the file builds is for, by the image's name: what a build's lines are said by.</summary>
@@ -254,8 +323,14 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
         // An up brings services up beside the ones the project already has: what it takes is added
         // to what the project is kept with, so `up web` and then `up` leave it kept with both.
-        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart), RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true, Build: WhatToBuild,
-            ForceRecreate: arguments.Has(Arguments.ForceRecreate), Timeout: arguments.Seconds(Arguments.TimeoutOption));
+        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart) && arguments.Command != "create", RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true, Build: WhatToBuild,
+            ForceRecreate: arguments.Has(Arguments.ForceRecreate), Timeout: arguments.Seconds(Arguments.TimeoutOption),
+            NoRecreate: arguments.Has(Arguments.NoRecreate) || arguments.Command == "scale", Scale: arguments.Scales, Pull: PullPolicy, RecreateDependencies: arguments.Has(Arguments.AlwaysRecreateDeps));
+        if (arguments.Scales.Keys.FirstOrDefault(name => plan.Services.All(service => service.Name != name)) is { } unknown)
+        {
+            throw new CommandFailed($"The file has no service '{unknown}' to scale.");
+        }
+
         var preview = await Api.PreviewProjectAsync(up, Stop);
         if (up.Build != ProjectUpRequest.BuildAll && preview.NotBuilt is null && Built(plan).Count > 0)
         {
@@ -295,6 +370,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
                 .. preview.Builds.Select(image => $"would build image {image}"),
                 .. preview.Create.Select(container => $"would create {(up.Start ? "and start " : "")}container {container}"),
                 .. preview.Recreate.Select(container => $"would recreate container {container}"),
+                .. (preview.Remove ?? []).Select(container => $"would remove container {container}"),
                 .. preview.Keep.Select(container => $"would leave container {container} as it is"),
                 .. (up.RemoveOrphans ? preview.Orphans : []).Select(container => $"would remove container {container}"),
             ]))
@@ -315,9 +391,15 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return await new ServiceWait(Api, Stop).ForAsync(preview.Name, plan, arguments.Seconds(Arguments.WaitTimeout));
         }
 
-        if (!up.Start || arguments.Has(Arguments.Detach) || arguments.Has(Arguments.Wait) || ended == Program.Interrupted)
+        if (!up.Start || arguments.Command == "scale" || arguments.Has(Arguments.Detach) || arguments.Has(Arguments.Wait) || ended == Program.Interrupted)
         {
             return ended;
+        }
+
+        if (ended == Program.Ok && arguments.Has(Arguments.WatchOption))
+        {
+            // Beside the logs: why it could not go on is said there.
+            _ = Watch(preview.Name, plan).ContinueWith(watch => Terminal.Error(watch.Exception!.InnerException!.Message), TaskContinuationOptions.OnlyOnFaulted);
         }
 
         return ended == Program.Ok || (await TakenAsync(preview.Name, whole: false)).Any(member => member.Running)
@@ -327,7 +409,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
     /// <summary>The images an up builds: the ones that are not there, every one with <c>--build</c>, none with <c>--no-build</c>.</summary>
     private string WhatToBuild =>
-        arguments.Has(Arguments.BuildImages) ? ProjectUpRequest.BuildAll
+        arguments.Has(Arguments.BuildImages) || arguments.Last(Arguments.Pull) == "build" ? ProjectUpRequest.BuildAll
         : arguments.Has(Arguments.NoBuild) ? ProjectUpRequest.BuildNone
         : ProjectUpRequest.BuildMissing;
 
@@ -349,13 +431,24 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             : "Not all of them came up. Attached to the logs of the ones that did. Ctrl+C stops them.");
         interrupt.TakeNext(() => Volatile.Write(ref _stopAsked, 1));
         await stream.ReadAsync(0, Stop, since);
-        await stream.FollowAsync(async () => Volatile.Read(ref _stopAsked) == 1 || !(await TakenAsync(project, whole: false)).Any(member => member.Running), Stop);
-        if (Volatile.Read(ref _stopAsked) == 0)
+        int? aborted = null;
+        await stream.FollowAsync(async () =>
         {
-            return ended;
+            if (Volatile.Read(ref _stopAsked) == 1 || !(await TakenAsync(project, whole: false)).Any(member => member.Running))
+            {
+                return true;
+            }
+
+            aborted = await AbortedAsync(project);
+            return aborted is not null;
+        }, Stop);
+        if (Volatile.Read(ref _stopAsked) == 0 && aborted is null)
+        {
+            // All of them ended by themselves: the code asked for is still one of theirs.
+            return await CodeFromAsync(project) ?? ended;
         }
 
-        Terminal.Warning("Stopping…");
+        Terminal.Warning(aborted is null ? "Stopping…" : "Aborting on container exit…");
         if (arguments.Services.Count > 0)
         {
             await ServicesVerbAsync(project, "stop", "Stopped", whole: false);
@@ -365,7 +458,82 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             Said(await Api.ProjectVerbAsync(project, "stop", Stop, arguments.Seconds(Arguments.TimeoutOption)), "Stopped");
         }
 
-        return Program.Interrupted;
+        return aborted is null ? Program.Interrupted : await CodeFromAsync(project) ?? aborted.Value;
+    }
+
+    /// <summary>With <c>--abort-on-container-exit</c>, <c>--abort-on-container-failure</c> or <c>--exit-code-from</c>: the code of the first container that ended, which ends the rest; null while there is none.</summary>
+    private async Task<int?> AbortedAsync(string project)
+    {
+        var onFailure = arguments.Has(Arguments.AbortOnFailure);
+        if (!onFailure && !arguments.Has(Arguments.AbortOnExit) && !arguments.IsGiven(Arguments.ExitCodeFrom))
+        {
+            return null;
+        }
+
+        var ended = (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers
+            .FirstOrDefault(container => container.Project == project && container.OneOff.Length == 0 && container.State == "exited" && (!onFailure || container.ExitCode is not (null or 0))
+                && (arguments.Services.Count == 0 || arguments.Services.Contains(container.Service, StringComparer.Ordinal)));
+        return ended is null ? null : ended.ExitCode ?? 0;
+    }
+
+    /// <summary>The code the service of <c>--exit-code-from</c> ended with; null when none was named.</summary>
+    private async Task<int?> CodeFromAsync(string project) =>
+        arguments.Last(Arguments.ExitCodeFrom) is { Length: > 0 } service
+            ? (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers.FirstOrDefault(container => container.Project == project && container.Service == service)?.ExitCode ?? 0
+            : null;
+
+    /// <summary>Follows the files of the services, each rebuilt with an up of it alone.</summary>
+    private Task Watch(string project, ComposePlan plan) =>
+        new ServiceWatch(Api, project, _file.Here, service => RebuildAsync(service), Stop).FollowAsync(
+            [.. plan.Services.Where(service => service.Enabled && service.Watch is { Count: > 0 })]);
+
+    private async Task RebuildAsync(string service)
+    {
+        var (request, plan) = await _file.ReadAsync(Stop, send: true);
+        var up = new ProjectUpRequest(request with { Services = [service], NoDependencies = true }, Start: true, AddServices: true, ReplaceFile: true);
+        var job = await Api.StartProjectAsync(up, Stop);
+        while (job.State == ProjectJob.Running)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), Stop);
+            try
+            {
+                job = await Api.GetProjectJobAsync(job.Id, Stop);
+            }
+            catch (AgentApiException ex) when (ex.StatusCode == 404)
+            {
+                // Forgotten a moment after it went well.
+                break;
+            }
+        }
+
+        if (job.State is ProjectJob.Failed or ProjectJob.Cancelled)
+        {
+            throw new CommandFailed(job.Error.Length > 0 ? job.Error : $"{plan.Name}: {job.State}");
+        }
+
+        Terminal.Done($"{service}: rebuilt");
+    }
+
+    /// <summary><c>watch</c>: the services brought up first, unless told not to, and then their files followed until Ctrl+C.</summary>
+    private async Task<int> WatchAsync()
+    {
+        var (request, plan) = await _file.ReadAsync(Stop, send: true);
+        if (plan.Services.All(service => !service.Enabled || service.Watch is not { Count: > 0 }))
+        {
+            throw new CommandFailed("None of the selected services is configured for watch: they have no develop.watch in the file.");
+        }
+
+        if (!arguments.Has(Arguments.NoUp))
+        {
+            var ended = await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.StartProjectAsync(new ProjectUpRequest(request, Start: true, AddServices: true), Stop));
+            if (ended != Program.Ok)
+            {
+                return ended;
+            }
+        }
+
+        await Watch(plan.Name, plan);
+        return Program.Ok;
     }
 
     /// <summary>Set by the Ctrl+C that ends an attached up: its containers are to be stopped.</summary>
@@ -390,9 +558,9 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     }
 
     /// <summary>The logs of the services given, ready to be read: each line said by its container unless asked otherwise, in a column as wide as the longest name.</summary>
-    private ProjectLogStream Stream(string project, IReadOnlyList<string>? services, IEnumerable<ProjectMember> members)
+    private ProjectLogStream Stream(string project, IReadOnlyList<string>? services, IEnumerable<ProjectMember> members, Func<ProjectLogLine, bool>? shown = null)
     {
-        var stream = new ProjectLogStream(Api, project, services, prefix: !arguments.Has(Arguments.NoLogPrefix), timestamps: arguments.Has(Arguments.Timestamps));
+        var stream = new ProjectLogStream(Api, project, services, prefix: !arguments.Has(Arguments.NoLogPrefix), timestamps: arguments.Has(Arguments.Timestamps), shown);
         stream.Names(members.Where(member => services is { Count: 0 } || services?.Contains(member.Service, StringComparer.Ordinal) == true).Select(member => member.Name));
         return stream;
     }
@@ -405,11 +573,15 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> LogsAsync()
     {
         var project = await _file.ProjectNameAsync(Stop);
-        var stream = Stream(project, arguments.Services, await TakenAsync(project));
-        await stream.ReadAsync(arguments.Tail, Stop, arguments.Since);
+        var members = await TakenAsync(project);
+        var until = arguments.IsGiven(Arguments.Until) ? Moment.Of(arguments.Last(Arguments.Until)) : (DateTimeOffset?)null;
+        var last = until is null ? "" : Moment.Stamp(arguments.Last(Arguments.Until));
+        var named = arguments.Number(Arguments.IndexOption) is { } index ? members.Where(member => member.Number == index).Select(member => member.Name).ToHashSet(StringComparer.Ordinal) : null;
+        var stream = Stream(project, arguments.Services, members, line => (last.Length == 0 || string.CompareOrdinal(line.Time, last) <= 0) && named?.Contains(line.Container) != false);
+        await stream.ReadAsync(arguments.Tail, Stop, Moment.Stamp(arguments.Since));
         if (arguments.Has(Arguments.Follow))
         {
-            await stream.FollowAsync(() => Task.FromResult(false), Stop);
+            await stream.FollowAsync(() => Task.FromResult(until <= DateTimeOffset.Now), Stop);
         }
 
         return Program.Ok;
@@ -420,16 +592,22 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         var project = await _file.ProjectNameAsync(Stop);
         if (DryRun(
             [
-                .. (await Api.GetProjectContainersAsync(project, Stop)).Select(member => $"would remove container {member.Name}"),
-                $"would remove the networks of project {project}{(arguments.Has(Arguments.Volumes) ? ", and its volumes" : "")}",
+                .. (await TakenAsync(project)).Select(member => $"would remove container {member.Name}"),
+                .. arguments.Services.Count > 0 ? [] : new[] { $"would remove the networks of project {project}{(arguments.Has(Arguments.Volumes) ? ", and its volumes" : "")}" },
             ]))
         {
             return Program.Ok;
         }
 
         // Stopped before they are removed, as Compose does: what they run ends as it should, and is not killed.
-        var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption));
-        Said(await Api.DownProjectAsync(project, down, Stop), "Removed");
+        var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption), arguments.Services, arguments.Last(Arguments.Rmi));
+        var removed = await Api.DownProjectAsync(project, down, Stop);
+        Said(removed, "Removed");
+        foreach (var note in removed.Notes ?? [])
+        {
+            Terminal.Warning(note);
+        }
+
         return Program.Ok;
     }
 
@@ -448,11 +626,23 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
         if (arguments.Services.Count > 0)
         {
-            return await ServicesVerbAsync(project, verb, done);
+            await ServicesVerbAsync(project, verb, done);
+        }
+        else
+        {
+            Said(await Api.ProjectVerbAsync(project, verb, Stop, arguments.Seconds(Arguments.TimeoutOption)), done);
         }
 
-        Said(await Api.ProjectVerbAsync(project, verb, Stop, arguments.Seconds(Arguments.TimeoutOption)), done);
-        return Program.Ok;
+        if (!arguments.Has(Arguments.Wait))
+        {
+            return Program.Ok;
+        }
+
+        var plan = (await _file.ReadAsync(Stop)).Plan;
+        return await new ServiceWait(Api, Stop).ForAsync(project, plan with
+        {
+            Services = [.. plan.Services.Where(service => arguments.Services.Count == 0 || arguments.Services.Contains(service.Name, StringComparer.Ordinal)).Select(service => arguments.Services.Count == 0 ? service : service with { Enabled = true })],
+        }, arguments.Seconds(Arguments.WaitTimeout));
     }
 
     /// <summary>
@@ -494,27 +684,43 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     }
 
     /// <summary>Whether a list shows the container: the ones that are up, and with <c>--all</c> every one. One paused or being restarted is up, as Compose counts it.</summary>
-    private bool IsListed(ContainerSummary container) => arguments.Has(Arguments.All) || container.State is "running" or "paused" or "restarting";
+    private bool IsListed(ContainerSummary container) => arguments.Has(Arguments.All) || IsUp(container);
+
+    private static bool IsUp(ContainerSummary container) => container.State is "running" or "paused" or "restarting";
+
+    /// <summary>A container as a template of <c>ps</c> names what it has.</summary>
+    private static Dictionary<string, object?> Fields(ContainerSummary container) => new(StringComparer.Ordinal)
+    {
+        ["ID"] = container.Id, ["Name"] = container.Name, ["Names"] = container.Name, ["Image"] = container.Image, ["Command"] = container.Command, ["Project"] = container.Project,
+        ["Service"] = ServiceOf(container), ["CreatedAt"] = container.CreatedAt, ["RunningFor"] = container.RunningFor, ["State"] = container.State, ["Status"] = container.Status,
+        ["Health"] = container.HealthStatus, ["ExitCode"] = (long)(container.ExitCode ?? 0), ["Ports"] = string.Join(", ", container.Ports), ["Networks"] = container.Networks, ["Size"] = container.Size,
+    };
 
     private async Task<int> PsAsync()
     {
         const int Status = 3;
         var project = await _file.ProjectNameAsync(Stop);
-        var containers = (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers
-            .Where(container => container.Project == project && IsListed(container))
-            .OrderBy(container => container.Service, StringComparer.Ordinal)
-            .ThenBy(container => container.Name, StringComparer.Ordinal)
+        // A status asked for is looked for among all of them; the ones a run made are listed with the stopped ones.
+        var statuses = arguments.Values(Arguments.Status).Concat(Filtered("status")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var containers = (await OfProjectAsync(project, oneOffs: arguments.Has(Arguments.All)))
+            .Where(container => statuses.Count > 0 ? statuses.Contains(container.State) : IsListed(container))
             .ToList();
         if (arguments.Has(Arguments.Quiet) || arguments.Has(Arguments.ServiceNames))
         {
             // Compose's two bare lists, for a script to read: the containers' ids, or the services that have one.
             foreach (var line in arguments.Has(Arguments.Quiet)
                 ? containers.Select(container => container.Id)
-                : containers.Select(container => container.Service).Distinct(StringComparer.Ordinal))
+                : containers.Select(ServiceOf).Distinct(StringComparer.Ordinal))
             {
                 Terminal.Line(line);
             }
 
+            return Program.Ok;
+        }
+
+        if (OutputTemplate.Is(arguments.Format))
+        {
+            OutputTemplate.Write(arguments.Format, [.. containers.Select(Fields)]);
             return Program.Ok;
         }
 
@@ -528,7 +734,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
                     ID = container.Id,
                     container.Name,
                     container.Image,
-                    container.Service,
+                    Service = ServiceOf(container),
                     container.Project,
                     container.State,
                     container.Status,
@@ -545,7 +751,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             {
                 container.Name,
                 container.Image,
-                container.Service,
+                ServiceOf(container),
                 container.Status.Length > 0 ? container.Status : container.State,
                 string.Join(", ", container.Ports),
             })],
@@ -562,8 +768,9 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> LsAsync()
     {
         const int Status = 1;
+        var names = Filtered("name");
         var projects = (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers
-            .Where(container => container.Project.Length > 0 && IsListed(container))
+            .Where(container => container.Project.Length > 0 && IsListed(container) && (names.Count == 0 || names.Any(name => container.Project.Contains(name, StringComparison.Ordinal))))
             .GroupBy(container => container.Project, StringComparer.Ordinal)
             .OrderBy(project => project.Key, StringComparer.Ordinal)
             .ToList();
@@ -601,6 +808,12 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             .ThenBy(state => state.Key, StringComparer.Ordinal)
             .Select(state => $"{state.Key}({state.Count()})"));
 
+    /// <summary>The values of <c>--filter KEY=value</c>; another key than the one the command has is refused.</summary>
+    private List<string> Filtered(string key) =>
+        [.. arguments.Values(Arguments.Filter).Select(filter => filter.StartsWith($"{key}=", StringComparison.Ordinal)
+            ? filter[(key.Length + 1)..]
+            : throw new UsageException($"{arguments.Command} filters by {key}=…, not by '{filter}'."))];
+
     /// <summary>The list is asked for as JSON. A template, which Compose's <c>--format</c> takes too, was refused before.</summary>
     private bool Json() => arguments.Format == "json";
 
@@ -609,6 +822,12 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         if (arguments.Has(Arguments.Short))
         {
             Terminal.Line(Program.Version);
+            return Program.Ok;
+        }
+
+        if (Json())
+        {
+            Terminal.Line(JsonSerializer.Serialize(new { version = Program.Version }));
             return Program.Ok;
         }
 

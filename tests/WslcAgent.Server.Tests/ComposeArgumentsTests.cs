@@ -119,8 +119,10 @@ public sealed class ComposeArgumentsTests
     }
 
     [Theory]
-    [InlineData("run --rm build", "wslc-compose has no 'run' yet.")]
-    [InlineData("stats --no-stream", "wslc-compose has no 'stats' yet.")]
+    [InlineData("pause web", "'pause' cannot be done on WSLC: wslc cannot pause a container.")]
+    [InlineData("run --rm", "'run' takes a service.")]
+    [InlineData("cp web:/a", "'cp' takes what to copy and where to, one of them SERVICE:PATH.")]
+    [InlineData("scale web", "A scale is SERVICE=NUMBER, not 'web'.")]
     [InlineData("nosuch --rm", "Unknown command: nosuch")]
     [InlineData("up --inventada", "Unknown option: --inventada")]
     [InlineData("up -Z", "Unknown option: -Z")]
@@ -130,11 +132,99 @@ public sealed class ComposeArgumentsTests
     [InlineData("logs --tail", "--tail needs a value.")]
     [InlineData("up --build --no-build", "--build and --no-build do not go together.")]
     [InlineData("up -d --attach web", "--detach and --attach do not go together.")]
-    [InlineData("up --no-recreate --scale web=2", "wslc-compose up has no --no-recreate, --scale yet. Nothing was done.")]
-    [InlineData("up --dry-run --no-recreate", "wslc-compose up has no --no-recreate yet. Nothing was done.")]
-    [InlineData("ps --format {{.ID}}", "wslc-compose ps has --format table and json, and not '{{.ID}}' yet. Nothing was done.")]
+    [InlineData("build --check --dry-run", "wslc-compose build cannot do --check: wslc has nothing for it. Nothing was done.")]
+    [InlineData("ls --format {{.Name}}", "wslc-compose ls has --format table and json, not '{{.Name}}'. Nothing was done.")]
     [InlineData("exec web", "'exec' takes a service and the command to run in its container.")]
-    [InlineData("exec --privileged web ls", "wslc cannot give a command extended privileges: exec has no --privileged on WSLC. Nothing was done.")]
+    [InlineData("exec --privileged web ls", "wslc-compose exec cannot do --privileged: wslc has nothing for it. Nothing was done.")]
     [InlineData("stop -t soon", "--timeout is a number of seconds, not 'soon'.")]
     public void What_is_wrong_is_what_the_message_names(string line, string message) => Assert.Equal(message, Refusal(line));
+
+    [Theory]
+    [InlineData("{{.Name}}: {{.State | upper}}", "web: RUNNING")]
+    [InlineData("{{json .Name}} {{len .Name}}", "\"web\" 3")]
+    [InlineData("{{if eq .State \"running\"}}up{{else}}down{{end}}{{if .Health}} {{.Health}}{{end}}", "up")]
+    [InlineData("{{if and (eq .State \"running\") (ne .Name \"db\")}}yes{{end}}", "yes")]
+    [InlineData("a {{- .Name -}} b", "awebb")]
+    public void A_template_prints_what_it_names(string template, string printed) => Assert.Equal(printed, OutputTemplate.Render(template, Row));
+
+    [Theory]
+    [InlineData("{{.Nothing}}")]
+    [InlineData("{{range .}}{{end}}")]
+    [InlineData("{{if .Name}}")]
+    public void What_a_template_cannot_do_is_refused(string template) => Assert.Throws<UsageException>(() => OutputTemplate.Render(template, Row));
+
+    private static readonly Dictionary<string, object?> Row = new() { ["Name"] = "web", ["State"] = "running", ["Health"] = "" };
+
+    /// <summary>
+    /// Every command and option of Docker Compose has its place here: done,
+    /// the same, not there yet or impossible. The list is what its
+    /// <c>--help</c> says; with a newer Compose it is made again, and this
+    /// says what it brought.
+    /// </summary>
+    [Fact]
+    public void Every_command_and_option_of_docker_compose_is_known()
+    {
+        var unknown = new List<string>();
+        foreach (var line in FakeWslcRunner.Fixture("docker-compose-5.8.1.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var (command, options) = (line.Split(':')[0], line.Split(':', 2)[1].Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (ComposeOptions.WhyNot(command) is not null)
+            {
+                continue;
+            }
+
+            unknown.AddRange(ComposeOptions.Of(command) is { } known ? options.Where(option => !known.Has(option)).Select(option => $"{command} --{option}") : [command]);
+        }
+
+        Assert.Empty(unknown);
+    }
+
+    [Fact]
+    public void Numbers_of_containers_are_read_from_a_scale_and_from_its_option()
+    {
+        Assert.Equal(new Dictionary<string, int> { ["web"] = 3, ["db"] = 0 }, Parse("scale web=3 db=0").Scales);
+        Assert.Equal(["web", "db"], Parse("scale web=3 db=0").Services);
+        Assert.Equal(2, Parse("up -d --scale web=2").Scales["web"]);
+        Assert.True(Parse("attach --sig-proxy=false web").IsOff(Arguments.SigProxy));
+    }
+
+    [Theory]
+    [InlineData("web:/etc/app.conf", "web", "/etc/app.conf")]
+    [InlineData("C:\\src\\a.txt", null, null)]
+    [InlineData("./a.txt", null, null)]
+    [InlineData("-", null, null)]
+    public void A_place_in_a_container_is_told_from_a_path_of_windows(string text, string? service, string? path)
+    {
+        var placed = Commands.InContainer(text);
+
+        Assert.Equal((service, path), (placed?.Service, placed?.Path));
+    }
+
+    [Fact]
+    public void A_moment_is_a_date_seconds_or_how_long_ago()
+    {
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero), Moment.Of("2026-12-28T10:00:00Z"));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(90), Moment.Of("90"));
+        Assert.InRange((DateTimeOffset.UtcNow - Moment.Of("1h30m")).TotalMinutes, 89.9, 90.1);
+        Assert.Throws<UsageException>(() => Moment.Of("soon"));
+    }
+
+    [Theory]
+    [InlineData("node_modules/a/b.js", true)]
+    [InlineData(".git/HEAD", true)]
+    [InlineData("src/app.log", true)]
+    [InlineData("src/app.js", false)]
+    public void What_a_watch_leaves_out(string file, bool ignored) => Assert.Equal(ignored, ServiceWatch.IsIgnored(file, ["node_modules/", "*.log"]));
+
+    [Fact]
+    public void A_watch_may_name_what_alone_it_follows()
+    {
+        Assert.True(ServiceWatch.IsIncluded("src/a.ts", ["*.ts"]));
+        Assert.False(ServiceWatch.IsIncluded("src/a.md", ["*.ts"]));
+        Assert.True(ServiceWatch.IsIncluded("src/a.md", []));
+    }
+
+    [Fact]
+    public void The_ports_of_an_inspect_are_read_wherever_it_keeps_them() =>
+        Assert.Equal([("80/tcp", "127.0.0.1:8080")], Commands.Published("""[{"NetworkSettings":{},"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"8080"}],"81/tcp":null}}]"""));
 }

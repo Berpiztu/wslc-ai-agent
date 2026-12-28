@@ -1,3 +1,4 @@
+using WslcAgent.ApiClient;
 using WslcAgent.ApiClient.Contracts;
 
 namespace Berpiztu.Wslc.Compose;
@@ -94,8 +95,10 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
         {
             Variables = [.. named.Select(pair => $"{pair.Key}={pair.Value}")],
             NoDependencies = arguments.Has(Arguments.NoDeps),
+            Others = await OthersAsync(cancellationToken),
+            Model = ModelWanted,
         };
-        var plan = await agent.Api.PlanProjectAsync(request, cancellationToken);
+        (request, var plan) = await PlanAsync(request, cancellationToken);
         var own = plan.Variables
             .Select(variable => (variable.Name, Value: Environment.GetEnvironmentVariable(variable.Name)))
             .Where(variable => variable.Value is not null)
@@ -115,6 +118,35 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
     }
 
     /// <summary>
+    /// The file read by the agent, with the files it brings in sent as the
+    /// agent of another machine asks for them. Only a Compose file that one
+    /// already sent names is given to it, whatever path it asks for.
+    /// </summary>
+    private async Task<(ComposePlanRequest Request, ComposePlan Plan)> PlanAsync(ComposePlanRequest request, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                return (request, await agent.Api.PlanProjectAsync(request, cancellationToken));
+            }
+            catch (AgentApiException ex) when (!agent.IsLocal && ex.Message.StartsWith(ComposePlanRequest.NeedsFile, StringComparison.Ordinal))
+            {
+                var path = ex.Message[ComposePlanRequest.NeedsFile.Length..].Trim();
+                var files = new Dictionary<string, string>(request.Files ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+                var sent = files.Values.Append(request.Yaml).Concat((request.Others ?? []).Select(other => other.Yaml));
+                if (files.ContainsKey(path) || Path.GetExtension(path).ToLowerInvariant() is not (".yaml" or ".yml") || !sent.Any(text => text.Contains(Path.GetFileName(path), StringComparison.Ordinal)) || !File.Exists(path))
+                {
+                    throw;
+                }
+
+                files[path] = await File.ReadAllTextAsync(path, cancellationToken);
+                request = request with { Files = files };
+            }
+        }
+    }
+
+    /// <summary>
     /// The variables of the files named with <c>--env-file</c>, read here: a
     /// path of this terminal's folder means nothing to the agent. A later
     /// file's value wins over an earlier one's. <c>KEY=value</c> a line,
@@ -126,22 +158,34 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var named in arguments.EnvFiles)
         {
-            var path = Path.GetFullPath(named);
-            if (!File.Exists(path))
+            foreach (var (name, value) in await PairsAsync(named, cancellationToken))
             {
-                throw new UsageException($"No such file: {path}");
+                variables[name] = value;
             }
+        }
 
-            foreach (var written in await File.ReadAllLinesAsync(path, cancellationToken))
+        return variables;
+    }
+
+    /// <summary>The <c>NAME=value</c> lines of a file.</summary>
+    public static async Task<Dictionary<string, string>> PairsAsync(string named, CancellationToken cancellationToken)
+    {
+        var path = Path.GetFullPath(named);
+        if (!File.Exists(path))
+        {
+            throw new UsageException($"No such file: {path}");
+        }
+
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var written in await File.ReadAllLinesAsync(path, cancellationToken))
+        {
+            var line = written.Trim();
+            line = line.StartsWith("export ", StringComparison.Ordinal) ? line["export ".Length..].TrimStart() : line;
+            var equals = line.IndexOf('=');
+            if (equals > 0 && !line.StartsWith('#'))
             {
-                var line = written.Trim();
-                line = line.StartsWith("export ", StringComparison.Ordinal) ? line["export ".Length..].TrimStart() : line;
-                var equals = line.IndexOf('=');
-                if (equals > 0 && !line.StartsWith('#'))
-                {
-                    var value = line[(equals + 1)..].Trim();
-                    variables[line[..equals].Trim()] = value.Length > 1 && value[0] == value[^1] && value[0] is '"' or '\'' ? value[1..^1] : value;
-                }
+                var value = line[(equals + 1)..].Trim();
+                variables[line[..equals].Trim()] = value.Length > 1 && value[0] == value[^1] && value[0] is '"' or '\'' ? value[1..^1] : value;
             }
         }
 
@@ -162,10 +206,45 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
         var file = Find();
         return agent.IsLocal
             ? new ComposePlanRequest(Path: file, Name: arguments.Project, Profiles: arguments.Profiles,
-                Folder: arguments.Directory.Length > 0 ? Path.GetFullPath(arguments.Directory) : "", Services: arguments.Services)
+                Folder: arguments.Directory.Length > 0 ? Path.GetFullPath(arguments.Directory) : "", Services: Taken)
             : new ComposePlanRequest(Yaml: await File.ReadAllTextAsync(file, cancellationToken), Name: arguments.Project, Profiles: arguments.Profiles,
-                Folder: arguments.Directory, Services: arguments.Services, ClientFolder: Path.GetDirectoryName(file) ?? "", ClientFile: file);
+                Folder: arguments.Directory, Services: Taken, ClientFolder: Path.GetDirectoryName(file) ?? "", ClientFile: file);
     }
+
+    /// <summary>The services the file is read for: the ones named, for a command that is of the file; what is of the containers there are looks for them among those.</summary>
+    private IReadOnlyList<string> Taken => arguments.Command is "config" or "build" or "up" or "create" or "pull" or "push" or "run" or "scale" or "watch" ? arguments.Services : [];
+
+    /// <summary>The file as values, when <c>config</c> prints it so.</summary>
+    private string ModelWanted =>
+        arguments.Command != "config" || arguments.Format == Arguments.Annotated ? ""
+        : string.Join(',', new[] { arguments.Has(Arguments.NoInterpolate) ? "raw" : "resolved" }.Concat(new[] { "no-normalize", "no-path-resolution", "no-env-resolution" }.Where(arguments.Has)));
+
+    /// <summary>The files read over the first: the other <c>-f</c>, or, with none given, the override beside the file, which Compose reads by itself.</summary>
+    private async Task<IReadOnlyList<ComposeFileText>> OthersAsync(CancellationToken cancellationToken)
+    {
+        var first = Find();
+        var paths = arguments.Values(Arguments.FileOption).Skip(1).Select(path => Path.GetFullPath(path)).ToList();
+        if (arguments.File.Length == 0)
+        {
+            paths.AddRange(new[] { ".yaml", ".yml" }.Select(kind => Path.Combine(Path.GetDirectoryName(first) ?? "", $"{Path.GetFileNameWithoutExtension(first)}.override{kind}")).Where(File.Exists).Take(1));
+        }
+
+        var others = new List<ComposeFileText>();
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path))
+            {
+                throw new UsageException($"No such file: {path}");
+            }
+
+            others.Add(agent.IsLocal ? new ComposeFileText(Path: path) : new ComposeFileText(Yaml: await File.ReadAllTextAsync(path, cancellationToken)));
+        }
+
+        return others;
+    }
+
+    /// <summary>The folder of the file, from which its relative paths start here.</summary>
+    public string Here => Path.GetDirectoryName(Find()) ?? Folder;
 
     /// <summary>There is a file to read: a project named with no file at hand is taken by its name alone.</summary>
     private bool Exists() => arguments.File.Length > 0 || StandardNames.Any(name => File.Exists(Path.Combine(Folder, name)));
@@ -182,7 +261,7 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
     {
         if (arguments.File.Length > 0)
         {
-            var named = Path.GetFullPath(arguments.File);
+            var named = Path.GetFullPath(arguments.Values(Arguments.FileOption)[0]);
             return File.Exists(named) ? named : throw new UsageException($"No such file: {named}");
         }
 

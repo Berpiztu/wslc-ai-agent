@@ -37,6 +37,17 @@ internal static class Terminal
     private static bool _out;
     private static bool _err;
 
+    /// <summary>The output is of something else (<see cref="ToErrors"/>), and what this command says goes to the error stream; with it, whether the output takes colour, for when it is this one's again.</summary>
+    private static (bool Colour, bool On) _aside;
+
+    private static TextWriter Out => _aside.On ? Console.Error : Console.Out;
+
+    /// <summary>From here on everything goes to the error stream: the output is only what the container of a <c>run</c> prints.</summary>
+    public static void ToErrors() => (_aside, _out) = ((_out, true), _err);
+
+    /// <summary>The output is this command's again.</summary>
+    public static void ToOutput() => (_out, _aside) = (_aside.Colour, default);
+
     /// <summary>What has been printed since <see cref="Hold"/> and is not on the screen yet; null when lines go straight to it.</summary>
     private static StringBuilder? _held;
 
@@ -127,7 +138,7 @@ internal static class Terminal
         if (_held is { } held)
         {
             _held = null;
-            Console.Out.Write(held.Append(EraseBelow).ToString());
+            Out.Write(held.Append(EraseBelow).ToString());
         }
     }
 
@@ -145,7 +156,7 @@ internal static class Terminal
     {
         if (_out)
         {
-            Console.Out.Write(shown ? "\e[?25h" : "\e[?25l");
+            Out.Write(shown ? "\e[?25h" : "\e[?25l");
         }
     }
 
@@ -165,7 +176,7 @@ internal static class Terminal
         }
 
         var room = Width - 2;
-        Console.Out.Write($"\r{Cyan}▸{Reset} {Blue}{(text.Length > room ? text[..room] : text)}{Reset}{EraseRight}");
+        Out.Write($"\r{Cyan}▸{Reset} {Blue}{(text.Length > room ? text[..room] : text)}{Reset}{EraseRight}");
         _moving = true;
     }
 
@@ -175,7 +186,7 @@ internal static class Terminal
         if (_moving)
         {
             _moving = false;
-            Console.Out.WriteLine($"\r{Green}✔{Reset} {text}{EraseRight}");
+            Out.WriteLine($"\r{Green}✔{Reset} {text}{EraseRight}");
         }
         else
         {
@@ -189,7 +200,7 @@ internal static class Terminal
         if (_moving)
         {
             _moving = false;
-            Console.Out.WriteLine();
+            Out.WriteLine();
         }
     }
 
@@ -202,7 +213,7 @@ internal static class Terminal
         }
         else
         {
-            Console.WriteLine(text);
+            Out.WriteLine(text);
         }
     }
 
@@ -291,7 +302,7 @@ internal static class Terminal
         Rest();
         if (_held is { Length: > 0 } held)
         {
-            Console.Out.Write(held.ToString());
+            Out.Write(held.ToString());
             held.Clear();
         }
 

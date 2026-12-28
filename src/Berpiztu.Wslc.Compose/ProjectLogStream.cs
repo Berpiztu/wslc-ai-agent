@@ -12,8 +12,9 @@ namespace Berpiztu.Wslc.Compose;
 /// </summary>
 /// <param name="services">The services to read; empty, the whole project; null, none of it: it is followed and nothing is shown.</param>
 /// <param name="prefix">Each line said by its container; false prints the lines alone.</param>
+/// <param name="shown">Which of the lines are printed; null for all of them.</param>
 /// <param name="timestamps">Each line with the moment it was written.</param>
-internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOnlyList<string>? services, bool prefix, bool timestamps)
+internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOnlyList<string>? services, bool prefix, bool timestamps, Func<ProjectLogLine, bool>? shown = null)
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(1);
 
@@ -52,7 +53,11 @@ internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOn
         var logs = await api.GetProjectLogsAsync(project, from.Length > 0 ? 0 : tail, from, services, cancellationToken);
         foreach (var line in logs.Lines)
         {
-            Print(line);
+            if (shown?.Invoke(line) != false)
+            {
+                Print(line);
+            }
+
             _last = string.CompareOrdinal(line.Time, _last) > 0 ? line.Time : _last;
         }
 
