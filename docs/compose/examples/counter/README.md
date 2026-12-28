@@ -118,8 +118,11 @@ wslc-compose ls
 Change `TITLE` in `app/app.py`, `Compose on WSLC`, to anything, and:
 
 ```powershell
-wslc-compose up -d
+wslc-compose up -d --build
 ```
+
+`--build` because the sources changed: without it, `up` takes the image that
+is already there, as Docker Compose does, and says so.
 
 Only what changed moves: `web` is built again, from the cache where
 nothing changed, and its container is made again from the new image;
@@ -140,7 +143,7 @@ $env:WSLC_COMPOSE_AGENT = "https://your-server"; $env:WSLC_COMPOSE_TOKEN = "…"
 And the same `up` as before:
 
 ```powershell
-wslc-compose up -d
+wslc-compose up -d --build
 ```
 
 The build context, this folder's `app` as `.dockerignore` would leave it,

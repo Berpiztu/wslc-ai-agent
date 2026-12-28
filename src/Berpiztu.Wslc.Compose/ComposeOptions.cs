@@ -40,11 +40,9 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
             Later: ["build-arg", "builder", "check", "memory", "print", "push", "ssh", "provenance", "sbom"],
             Letters: new() { ['q'] = Quiet, ['m'] = "memory" }),
         ["up"] = new(
-            Done: [Detach, NoStart, RemoveOrphans, NoLogPrefix, Timestamps, "no-color", Yes],
-            // It always builds what has a build, and what it attaches to is every service it brought up:
-            // what these ask for is what happens, or is about a choice this command does not offer.
-            Same: ["build", "quiet-pull", "quiet-build", "menu", "attach", "no-attach", "attach-dependencies"],
-            Later: ["force-recreate", "no-recreate", "always-recreate-deps", "no-build", "no-deps", Pull, "scale", TimeoutOption, "wait", "wait-timeout",
+            Done: [Detach, NoStart, RemoveOrphans, NoLogPrefix, Timestamps, "no-color", Yes, BuildImages, NoBuild, Attach, NoAttach, AttachDependencies],
+            Same: ["quiet-pull", "quiet-build", "menu"],
+            Later: ["force-recreate", "no-recreate", "always-recreate-deps", "no-deps", Pull, "scale", TimeoutOption, "wait", "wait-timeout",
                 "abort-on-container-exit", "abort-on-container-failure", "exit-code-from", "renew-anon-volumes", "watch"],
             Letters: new() { ['d'] = Detach, ['t'] = TimeoutOption, ['V'] = "renew-anon-volumes", ['w'] = "watch", ['y'] = Yes }),
         ["down"] = new(Done: [Volumes], Same: [], Later: [RemoveOrphans, "rmi", TimeoutOption], Letters: new() { ['v'] = Volumes, ['t'] = TimeoutOption }),
@@ -57,11 +55,11 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
             Later: ["until", "index"],
             Letters: new() { ['f'] = Follow, ['n'] = TailOption, ['t'] = Timestamps }),
         ["ps"] = new(
-            Done: [Quiet, ServiceNames, FormatOption],
-            Same: ["all", "no-trunc"],
+            Done: [All, Quiet, ServiceNames, FormatOption],
+            Same: ["no-trunc"],
             Later: ["filter", "status", "orphans"],
-            Letters: new() { ['a'] = "all", ['q'] = Quiet }),
-        ["ls"] = new(Done: [Quiet, FormatOption], Same: ["all"], Later: ["filter"], Letters: new() { ['a'] = "all", ['q'] = Quiet }),
+            Letters: new() { ['a'] = All, ['q'] = Quiet }),
+        ["ls"] = new(Done: [All, Quiet, FormatOption], Same: [], Later: ["filter"], Letters: new() { ['a'] = All, ['q'] = Quiet }),
         ["version"] = new(Done: [Short], Same: [], Later: [FormatOption], Letters: new() { ['f'] = FormatOption }),
         ["run"] = new(
             Done: [],

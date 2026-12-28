@@ -117,5 +117,7 @@ public sealed class ComposeArgumentsTests
     [InlineData("up -v", "'up' does not take -v.")]
     [InlineData("--wait up", "--wait is an option of a command: it goes after it.")]
     [InlineData("logs --tail", "--tail needs a value.")]
+    [InlineData("up --build --no-build", "--build and --no-build do not go together.")]
+    [InlineData("up -d --attach web", "--detach and --attach do not go together.")]
     public void What_is_wrong_is_what_the_message_names(string line, string message) => Assert.Equal(message, Refusal(line));
 }

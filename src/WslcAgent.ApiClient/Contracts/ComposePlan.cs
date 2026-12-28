@@ -185,7 +185,19 @@ public sealed record ComposeVariable(string Name, string Value, bool Set);
 /// refuses such a save (409) and does nothing, whichever client sends it: a
 /// client too old to ask cannot replace a project by mistake.
 /// </param>
-public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = false, bool RemoveOrphans = false, bool AddServices = false, bool ReplaceFile = false);
+/// <param name="Build">
+/// Which images of the services with a <c>build</c> this save builds: all of
+/// them (<see cref="BuildAll"/>, what a window's save does and what is done
+/// when it is not said), the ones that are not on the machine
+/// (<see cref="BuildMissing"/>, a command line's <c>up</c>), or none
+/// (<see cref="BuildNone"/>), and then one that is not there refuses the save.
+/// </param>
+public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = false, bool RemoveOrphans = false, bool AddServices = false, bool ReplaceFile = false, string Build = ProjectUpRequest.BuildAll)
+{
+    public const string BuildAll = "";
+    public const string BuildMissing = "missing";
+    public const string BuildNone = "none";
+}
 
 /// <summary>
 /// Body of <c>POST /api/v1/projects/build</c>: a Compose file whose images
@@ -219,6 +231,7 @@ public sealed record ProjectBuildRequest(ComposePlanRequest File, bool NoCache =
 /// before the save. Null when it is the same file, the project is new, either
 /// file was pasted (it has no path to tell), or the agent is too old to say.
 /// </param>
+/// <param name="NotBuilt">Services with a build whose image is on the machine already and is not built again (<see cref="ProjectUpRequest.Build"/>). Null from an agent too old to be told which to build: it builds them all.</param>
 public sealed record ProjectPreview(
     string Name,
     bool Exists,
@@ -233,7 +246,8 @@ public sealed record ProjectPreview(
     IReadOnlyList<string> Warnings,
     IReadOnlyList<string>? Edited = null,
     IReadOnlyList<string>? Missing = null,
-    string? FormerFile = null);
+    string? FormerFile = null,
+    IReadOnlyList<string>? NotBuilt = null);
 
 /// <summary>A project's save, or a build of its images, under way or over: <c>POST /api/v1/projects/up</c> and <c>/projects/build</c> answer it at once, <c>GET /api/v1/projects/jobs/{id}</c> as it goes.</summary>
 /// <param name="Step">What it is doing now, in words for the window that waits.</param>

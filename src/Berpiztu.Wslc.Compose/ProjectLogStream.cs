@@ -10,10 +10,10 @@ namespace Berpiztu.Wslc.Compose;
 /// followed: the agent is asked again every second for the lines after the
 /// last one printed, by its stamp, so each line is printed once.
 /// </summary>
-/// <param name="services">The services to read; none, the whole project.</param>
+/// <param name="services">The services to read; empty, the whole project; null, none of it: it is followed and nothing is shown.</param>
 /// <param name="prefix">Each line said by its container; false prints the lines alone.</param>
 /// <param name="timestamps">Each line with the moment it was written.</param>
-internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOnlyList<string> services, bool prefix, bool timestamps)
+internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOnlyList<string>? services, bool prefix, bool timestamps)
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(1);
 
@@ -43,6 +43,11 @@ internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOn
     /// </summary>
     public async Task<bool> ReadAsync(int tail, CancellationToken cancellationToken, string since = "")
     {
+        if (services is null)
+        {
+            return false;
+        }
+
         var from = _last.Length > 0 ? _last : since;
         var logs = await api.GetProjectLogsAsync(project, from.Length > 0 ? 0 : tail, from, services, cancellationToken);
         foreach (var line in logs.Lines)

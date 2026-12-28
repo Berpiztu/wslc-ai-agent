@@ -20,8 +20,12 @@ namespace WslcAgent.ApiClient;
 /// </summary>
 public static class ApiCompatibility
 {
-    /// <summary>The level of the API this build speaks.</summary>
-    public const int Level = 60;
+    /// <summary>
+    /// The level of the API this build speaks. 59 and 60 are WSL 3.1's, in
+    /// the previews (develop) alone: 61 is above them in both, so a number
+    /// never says two things.
+    /// </summary>
+    public const int Level = 61;
 
     /// <summary>
     /// The oldest client level this agent still serves (sent in <c>/health</c>):
