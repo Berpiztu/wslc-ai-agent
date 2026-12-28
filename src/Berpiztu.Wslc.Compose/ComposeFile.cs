@@ -90,7 +90,11 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
     private async Task<(ComposePlanRequest Request, ComposePlan Plan)> ReadFileAsync(CancellationToken cancellationToken)
     {
         var named = await EnvFilesAsync(cancellationToken);
-        var request = (await RequestAsync(cancellationToken)) with { Variables = [.. named.Select(pair => $"{pair.Key}={pair.Value}")] };
+        var request = (await RequestAsync(cancellationToken)) with
+        {
+            Variables = [.. named.Select(pair => $"{pair.Key}={pair.Value}")],
+            NoDependencies = arguments.Has(Arguments.NoDeps),
+        };
         var plan = await agent.Api.PlanProjectAsync(request, cancellationToken);
         var own = plan.Variables
             .Select(variable => (variable.Name, Value: Environment.GetEnvironmentVariable(variable.Name)))

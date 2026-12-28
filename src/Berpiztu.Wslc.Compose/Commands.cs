@@ -22,7 +22,19 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     /// <summary>The level of the agent's API from which a Compose file is read for the services asked for by name.</summary>
     private const int ServicesByName = 10;
 
-    public Task<int> RunAsync() => arguments.Command switch
+    /// <summary>The level from which it takes the time to stop, a forced recreate, services without the ones they depend on, and a build's arguments.</summary>
+    private const int TakesChoices = 62;
+
+    public Task<int> RunAsync()
+    {
+        // An older agent would read the request without them and do something else than was asked.
+        string[] choices = [Arguments.TimeoutOption, Arguments.ForceRecreate, Arguments.BuildArg, .. arguments.Command == "up" ? [Arguments.NoDeps] : Array.Empty<string>()];
+        return agent.ApiLevel < TakesChoices && choices.FirstOrDefault(arguments.IsGiven) is { } choice
+            ? throw new CommandFailed($"The agent at {agent.Address} is older than this wslc-compose and has no --{choice}. Update the agent, or leave it out.")
+            : CommandAsync();
+    }
+
+    private Task<int> CommandAsync() => arguments.Command switch
     {
         "config" => ConfigAsync(),
         "build" => OfTheServicesAsked(BuildAsync),
@@ -208,9 +220,17 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return Program.Ok;
         }
 
-        var build = new ProjectBuildRequest(request, NoCache: arguments.Has(Arguments.NoCache), Pull: arguments.Has(Arguments.Pull));
+        var build = new ProjectBuildRequest(request, NoCache: arguments.Has(Arguments.NoCache), Pull: arguments.Has(Arguments.Pull), Args: BuildArgs());
         return await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.BuildProjectAsync(build, Stop));
     }
+
+    /// <summary>The build arguments given, each with its value: one written by its name alone takes the one this terminal has for it, and is left out when it has none, as Compose does.</summary>
+    private List<string> BuildArgs() =>
+    [
+        .. arguments.Values(Arguments.BuildArg)
+            .Select(arg => arg.Contains('=') ? arg : Environment.GetEnvironmentVariable(arg) is { } value ? $"{arg}={value}" : "")
+            .Where(arg => arg.Length > 0),
+    ];
 
     /// <summary>The service each image the file builds is for, by the image's name: what a build's lines are said by.</summary>
     private static Dictionary<string, string> Built(ComposePlan plan) =>
@@ -241,7 +261,8 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
         // An up brings services up beside the ones the project already has: what it takes is added
         // to what the project is kept with, so `up web` and then `up` leave it kept with both.
-        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart), RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true, Build: WhatToBuild);
+        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart), RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true, Build: WhatToBuild,
+            ForceRecreate: arguments.Has(Arguments.ForceRecreate), Timeout: arguments.Seconds(Arguments.TimeoutOption));
         var preview = await Api.PreviewProjectAsync(up, Stop);
         if (up.Build != ProjectUpRequest.BuildAll && preview.NotBuilt is null && Built(plan).Count > 0)
         {
@@ -296,7 +317,12 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         // with the containers it brought up, as Compose's up does, showing what they write; and
         // when not all of them came up, with the ones that did, since those are running and worth
         // watching, and the command still ends as the failure it was.
-        if (!up.Start || arguments.Has(Arguments.Detach) || ended == Program.Interrupted)
+        if (up.Start && ended == Program.Ok && arguments.Has(Arguments.Wait))
+        {
+            return await new ServiceWait(Api, Stop).ForAsync(preview.Name, plan, arguments.Seconds(Arguments.WaitTimeout));
+        }
+
+        if (!up.Start || arguments.Has(Arguments.Detach) || arguments.Has(Arguments.Wait) || ended == Program.Interrupted)
         {
             return ended;
         }
@@ -343,7 +369,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         }
         else
         {
-            Said(await Api.ProjectVerbAsync(project, "stop", Stop), "Stopped");
+            Said(await Api.ProjectVerbAsync(project, "stop", Stop, arguments.Seconds(Arguments.TimeoutOption)), "Stopped");
         }
 
         return Program.Interrupted;
@@ -408,7 +434,9 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return Program.Ok;
         }
 
-        Said(await Api.DownProjectAsync(project, arguments.Has(Arguments.Volumes), Stop), "Removed");
+        // Stopped before they are removed, as Compose does: what they run ends as it should, and is not killed.
+        var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption));
+        Said(await Api.DownProjectAsync(project, down, Stop), "Removed");
         return Program.Ok;
     }
 
@@ -430,7 +458,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return await ServicesVerbAsync(project, verb, done);
         }
 
-        Said(await Api.ProjectVerbAsync(project, verb, Stop), done);
+        Said(await Api.ProjectVerbAsync(project, verb, Stop, arguments.Seconds(Arguments.TimeoutOption)), done);
         return Program.Ok;
     }
 
@@ -444,13 +472,14 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> ServicesVerbAsync(string project, string verb, string done, bool whole = true)
     {
         var asked = await TakenAsync(project, whole);
+        var timeout = arguments.Seconds(Arguments.TimeoutOption);
         foreach (var member in verb == "stop" ? Enumerable.Reverse(asked) : asked)
         {
             await (verb switch
             {
                 "start" => Api.StartContainerAsync(member.Id, Stop),
-                "stop" => Api.StopContainerAsync(member.Id, Stop),
-                _ => Api.RestartContainerAsync(member.Id, Stop),
+                "stop" => Api.StopContainerAsync(member.Id, Stop, timeout),
+                _ => Api.RestartContainerAsync(member.Id, Stop, timeout),
             });
             Terminal.Done($"{done} {member.Name}");
         }
@@ -579,20 +608,8 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             .ThenBy(state => state.Key, StringComparer.Ordinal)
             .Select(state => $"{state.Key}({state.Count()})"));
 
-    /// <summary>
-    /// The list is asked for as JSON. Compose's <c>--format</c> takes a
-    /// template too: that is not there, and is said, and the table is
-    /// printed.
-    /// </summary>
-    private bool Json()
-    {
-        if (arguments.Format is not ("" or "table" or "json"))
-        {
-            Terminal.Warning($"--format {arguments.Format} is not there yet in wslc-compose {arguments.Command}: table and json are. The table is printed.");
-        }
-
-        return arguments.Format == "json";
-    }
+    /// <summary>The list is asked for as JSON. A template, which Compose's <c>--format</c> takes too, was refused before.</summary>
+    private bool Json() => arguments.Format == "json";
 
     private async Task<int> VersionAsync()
     {

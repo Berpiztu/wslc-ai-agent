@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using Berpiztu.Wslc.Compose;
 using Microsoft.AspNetCore.Mvc.Testing;
 using WslcAgent.ApiClient.Contracts;
+using WslcAgent.Server.Containers;
 using WslcAgent.Server.Projects;
+using WslcAgent.Server.Wslc;
 
 namespace WslcAgent.Server.Tests;
 
@@ -74,6 +76,54 @@ public sealed class ComposeUpTests(WebApplicationFactory<Program> factory) : ICl
     [Fact]
     public void A_service_the_up_does_not_take_cannot_be_attached_to() =>
         Assert.Throws<CommandFailed>(() => AttachedServices.Of(Arguments.Parse(["up", "--attach", "worker", "web"]), Plan("up web")));
+
+    [Fact]
+    public void A_service_may_be_taken_without_the_ones_it_depends_on()
+    {
+        var source = new ComposeSource("", @"C:\apps\shop", new Dictionary<string, string>(), [], _ => null) { Services = ["web"], NoDependencies = true };
+
+        Assert.Equal(["web"], ComposeReader.Read(Yaml, source).Services.Where(service => service.Enabled).Select(service => service.Name));
+    }
+
+    [Fact]
+    public void A_forced_recreate_is_of_the_services_named_or_of_all()
+    {
+        var all = new ProjectUpRequest(new ComposePlanRequest(), ForceRecreate: true);
+        var named = all with { File = new ComposePlanRequest(Services: ["web"]) };
+
+        Assert.True(ProjectRunner.Forced(all, "db"));
+        Assert.True(ProjectRunner.Forced(named, "web"));
+        Assert.False(ProjectRunner.Forced(named, "db"));
+        Assert.False(ProjectRunner.Forced(named with { ForceRecreate = false }, "web"));
+    }
+
+    [Fact]
+    public void A_build_argument_given_takes_the_place_of_the_file_s() =>
+        Assert.Equal(["B=2", "A=9", "C=3"], ProjectRunner.BuildArgs(["A=1", "B=2"], ["A=9", "C=3"]));
+
+    [Theory]
+    [InlineData("running", "", false, false, true)]
+    [InlineData("running", "", true, false, false)]
+    [InlineData("running", "starting", true, false, false)]
+    [InlineData("running", "healthy", true, false, true)]
+    [InlineData("running", "", false, true, false)]
+    [InlineData("exited", "", false, true, true)]
+    [InlineData("created", "", false, false, false)]
+    public void A_service_is_ready_when_it_runs_is_healthy_or_ended_as_it_should(string state, string health, bool hasCheck, bool ends, bool ready) =>
+        Assert.Equal(ready, ServiceWait.IsReady(Container(state, health), hasCheck, ends));
+
+    [Theory]
+    [InlineData("exited", "", false)]
+    [InlineData("running", "unhealthy", true)]
+    public void A_service_that_cannot_be_ready_ends_the_wait(string state, string health, bool hasCheck) =>
+        Assert.Throws<CommandFailed>(() => ServiceWait.IsReady(Container(state, health), hasCheck, ends: false));
+
+    private static ContainerSummary Container(string state, string health)
+    {
+        var status = state == "exited" ? "Exited (0) 2 seconds ago" : "Up 2 seconds";
+        var row = $$"""{"ID":"1","Names":"shop-web","State":"{{state}}","Status":"{{status}}","HealthStatus":"{{health}}"}""";
+        return ContainerService.ToSummary(WslcJson.ParseRows(row)[0]);
+    }
 
     /// <summary>The plan the agent makes for the services the line names.</summary>
     private static ComposePlan Plan(string line) =>

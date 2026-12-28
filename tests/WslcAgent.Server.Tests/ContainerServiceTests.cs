@@ -119,6 +119,20 @@ public sealed class ContainerServiceTests
     }
 
     [Fact]
+    public async Task The_time_to_stop_is_given_to_wslc_only_when_it_is_said()
+    {
+        var runner = new FakeWslcRunner().Answer("container stop web", "").Answer("container stop -t 0 web", "").Answer("container restart -t 60 web", "");
+        var service = Service(runner);
+
+        await service.StopAsync("web");
+        await service.StopAsync("web", timeout: 0);
+        await service.RestartAsync("web", timeout: 60);
+
+        Assert.Equal(["container stop web", "container stop -t 0 web", "container restart -t 60 web"], runner.Calls.Select(call => string.Join(' ', call)));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.StopAsync("web", timeout: -1));
+    }
+
+    [Fact]
     public async Task Helper_containers_are_hidden_unless_asked_for()
     {
         var helper = "{\"ID\":\"aaaaaaaaaaaa\",\"Names\":\"wslc-agent-files-1234\",\"Image\":\"alpine\",\"State\":\"running\",\"Labels\":\"\",\"Ports\":\"\"}\n";

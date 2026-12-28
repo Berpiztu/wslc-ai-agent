@@ -87,8 +87,8 @@ public static class ContainerEndpoints
             .WithName("UpdateContainerImage");
 
         MapLifecycle(group, "start", (s, id, ct) => s.StartAsync(id, ct));
-        MapLifecycle(group, "stop", (s, id, ct) => s.StopAsync(id, ct));
-        MapLifecycle(group, "restart", (s, id, ct) => s.RestartAsync(id, ct));
+        MapStopping(group, "stop", (s, id, timeout, ct) => s.StopAsync(id, ct, timeout));
+        MapStopping(group, "restart", (s, id, timeout, ct) => s.RestartAsync(id, ct, timeout));
         MapLifecycle(group, "kill", (s, id, ct) => s.KillAsync(id, ct));
 
         group.MapGet("/{container}/details", (string container, IContainerService containers, CancellationToken ct) => containers.DetailsAsync(container, ct))
@@ -454,6 +454,17 @@ public static class ContainerEndpoints
     }
 
     /// <summary><c>POST /containers/{container}/{verb}</c> → 204; failures surface as problem details.</summary>
+    /// <summary>A verb that stops the container, with the seconds it is given before it is killed (<c>?timeout=</c>).</summary>
+    private static void MapStopping(RouteGroupBuilder group, string verb, Func<IContainerService, string, int?, CancellationToken, Task> action)
+    {
+        group.MapPost($"/{{container}}/{verb}", async Task<NoContent> (string container, IContainerService containers, int? timeout, CancellationToken ct) =>
+            {
+                await action(containers, container, timeout, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName(char.ToUpperInvariant(verb[0]) + verb[1..] + "Container");
+    }
+
     private static void MapLifecycle(RouteGroupBuilder group, string verb, Func<IContainerService, string, CancellationToken, Task> action)
     {
         group.MapPost($"/{{container}}/{verb}", async Task<NoContent> (string container, IContainerService containers, CancellationToken ct) =>

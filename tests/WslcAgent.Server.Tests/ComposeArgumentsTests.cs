@@ -78,7 +78,8 @@ public sealed class ComposeArgumentsTests
         var up = Parse("-f a.yml -f b.yml -p other up -d --wait web");
         Assert.Equal(["a.yml", "b.yml"], up.Values(Arguments.FileOption));
         Assert.Equal("other", up.Project);
-        Assert.Equal(["wait"], up.NotThereYet);
+        Assert.True(up.Has(Arguments.Wait));
+        Assert.Empty(up.NotThereYet);
 
         var down = Parse("down -v --rmi local");
         Assert.True(down.Has(Arguments.Volumes));
@@ -95,6 +96,16 @@ public sealed class ComposeArgumentsTests
         Assert.False(Parse("up -d --detach=false").Has(Arguments.Detach));
         Assert.True(Parse("up --detach=true").Has(Arguments.Detach));
         Assert.Contains("true or false", Refusal("up --detach=maybe"));
+    }
+
+    [Fact]
+    public void What_changes_nothing_of_the_result_is_let_go()
+    {
+        var build = Parse("build --builder x --build-arg A=1");
+        build.Check();
+
+        Assert.Equal(["builder"], build.LetGo);
+        Assert.Empty(build.NotThereYet);
     }
 
     [Fact]
@@ -119,5 +130,9 @@ public sealed class ComposeArgumentsTests
     [InlineData("logs --tail", "--tail needs a value.")]
     [InlineData("up --build --no-build", "--build and --no-build do not go together.")]
     [InlineData("up -d --attach web", "--detach and --attach do not go together.")]
+    [InlineData("up --no-recreate --scale web=2", "wslc-compose up has no --no-recreate, --scale yet. Nothing was done.")]
+    [InlineData("up --dry-run --no-recreate", "wslc-compose up has no --no-recreate yet. Nothing was done.")]
+    [InlineData("ps --format {{.ID}}", "wslc-compose ps has --format table and json, and not '{{.ID}}' yet. Nothing was done.")]
+    [InlineData("stop -t soon", "--timeout is a number of seconds, not 'soon'.")]
     public void What_is_wrong_is_what_the_message_names(string line, string message) => Assert.Equal(message, Refusal(line));
 }

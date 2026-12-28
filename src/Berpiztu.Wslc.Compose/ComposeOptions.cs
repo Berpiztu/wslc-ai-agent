@@ -10,10 +10,13 @@ namespace Berpiztu.Wslc.Compose;
 /// </summary>
 /// <param name="Done">Done as asked.</param>
 /// <param name="Same">Taken with nothing to do: what they ask for is what happens anyway, or is about something this command does not have.</param>
-/// <param name="Later">Not there yet: said, and the command goes on without them.</param>
+/// <param name="Later">Not there yet: said, and the command does nothing. Where an option new in Compose goes until it is done.</param>
 /// <param name="Letters">The options that have a letter too, by it.</param>
 internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Later, Dictionary<char, string> Letters)
 {
+    /// <summary>Not there, and what comes out is the same without them: said, and the command goes on.</summary>
+    public string[] LetGo { get; init; } = [];
+
     /// <summary>The options of every command: Compose's own, and the two of this one (which agent, and its token).</summary>
     public static readonly ComposeOptions Everywhere = new(
         Done: [FileOption, ProjectOption, DirectoryOption, ProfileOption, EnvFileOption, AgentOption, TokenOption, AnsiOption, "no-ansi", ProgressOption, DryRun, Help, VersionFlag],
@@ -35,20 +38,26 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
                 "no-path-resolution", "resolve-image-digests", "lock-image-digests"],
             Letters: new() { ['q'] = Quiet, ['o'] = "output" }),
         ["build"] = new(
-            Done: [NoCache, Pull],
+            Done: [NoCache, Pull, BuildArg],
             Same: [Quiet, "with-dependencies", "compress", "force-rm", "no-rm"],
-            Later: ["build-arg", "builder", "check", "memory", "print", "push", "ssh", "provenance", "sbom"],
-            Letters: new() { ['q'] = Quiet, ['m'] = "memory" }),
+            Later: ["check", "print", "push", "ssh"],
+            Letters: new() { ['q'] = Quiet, ['m'] = "memory" })
+        {
+            LetGo = ["builder", "memory", "provenance", "sbom"],
+        },
         ["up"] = new(
-            Done: [Detach, NoStart, RemoveOrphans, NoLogPrefix, Timestamps, "no-color", Yes, BuildImages, NoBuild, Attach, NoAttach, AttachDependencies],
+            Done: [Detach, NoStart, RemoveOrphans, NoLogPrefix, Timestamps, "no-color", Yes, BuildImages, NoBuild, Attach, NoAttach, AttachDependencies,
+                ForceRecreate, NoDeps, TimeoutOption, Wait, WaitTimeout],
             Same: ["quiet-pull", "quiet-build", "menu"],
-            Later: ["force-recreate", "no-recreate", "always-recreate-deps", "no-deps", Pull, "scale", TimeoutOption, "wait", "wait-timeout",
+            Later: ["no-recreate", "always-recreate-deps", Pull, "scale",
                 "abort-on-container-exit", "abort-on-container-failure", "exit-code-from", "renew-anon-volumes", "watch"],
             Letters: new() { ['d'] = Detach, ['t'] = TimeoutOption, ['V'] = "renew-anon-volumes", ['w'] = "watch", ['y'] = Yes }),
-        ["down"] = new(Done: [Volumes], Same: [], Later: [RemoveOrphans, "rmi", TimeoutOption], Letters: new() { ['v'] = Volumes, ['t'] = TimeoutOption }),
-        ["start"] = new(Done: [], Same: [], Later: ["wait", "wait-timeout"], Letters: []),
-        ["stop"] = new(Done: [], Same: [], Later: [TimeoutOption], Letters: new() { ['t'] = TimeoutOption }),
-        ["restart"] = new(Done: [], Same: [], Later: [TimeoutOption, "no-deps"], Letters: new() { ['t'] = TimeoutOption }),
+        // The agent's down is of every container of the project, the ones the file no longer has among them.
+        ["down"] = new(Done: [Volumes, TimeoutOption], Same: [RemoveOrphans], Later: ["rmi"], Letters: new() { ['v'] = Volumes, ['t'] = TimeoutOption }),
+        ["start"] = new(Done: [], Same: [], Later: [Wait, WaitTimeout], Letters: []),
+        ["stop"] = new(Done: [TimeoutOption], Same: [], Later: [], Letters: new() { ['t'] = TimeoutOption }),
+        // A restart is of the services named and of no other.
+        ["restart"] = new(Done: [TimeoutOption], Same: [NoDeps], Later: [], Letters: new() { ['t'] = TimeoutOption }),
         ["logs"] = new(
             Done: [Follow, TailOption, Timestamps, SinceOption, NoLogPrefix, "no-color"],
             Same: [],
@@ -57,8 +66,11 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
         ["ps"] = new(
             Done: [All, Quiet, ServiceNames, FormatOption],
             Same: ["no-trunc"],
-            Later: ["filter", "status", "orphans"],
-            Letters: new() { ['a'] = All, ['q'] = Quiet }),
+            Later: ["filter", "status"],
+            Letters: new() { ['a'] = All, ['q'] = Quiet })
+        {
+            LetGo = ["orphans"],
+        },
         ["ls"] = new(Done: [All, Quiet, FormatOption], Same: [], Later: ["filter"], Letters: new() { ['a'] = All, ['q'] = Quiet }),
         ["version"] = new(Done: [Short], Same: [], Later: [FormatOption], Letters: new() { ['f'] = FormatOption }),
         ["run"] = new(
@@ -89,7 +101,7 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
     private static readonly HashSet<string> Valued = new(StringComparer.Ordinal)
     {
         FileOption, ProjectOption, DirectoryOption, ProfileOption, EnvFileOption, AgentOption, TokenOption, AnsiOption, ProgressOption, FormatOption,
-        TimeoutOption, "wait-timeout", "scale", "exit-code-from", "attach", "no-attach", "build-arg", "builder", "memory", "ssh", "provenance", "sbom",
+        TimeoutOption, WaitTimeout, "scale", "exit-code-from", Attach, NoAttach, BuildArg, "builder", "memory", "ssh", "provenance", "sbom",
         "rmi", "filter", "status", "output", "hash", TailOption, SinceOption, "until", "index",
         "cap-add", "cap-drop", "entrypoint", Env, "env-from-file", "label", "name", Publish, User, Volume, WorkingFolder,
     };
@@ -114,5 +126,5 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
     public static bool TakesValue(string option, string command) =>
         option is Pull or ParallelOption ? command != "build" : Valued.Contains(option);
 
-    public bool Has(string option) => Done.Contains(option) || Same.Contains(option) || Later.Contains(option);
+    public bool Has(string option) => Done.Contains(option) || Same.Contains(option) || Later.Contains(option) || LetGo.Contains(option);
 }

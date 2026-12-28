@@ -74,7 +74,8 @@ public sealed class ProjectRunner(
         var stale = new HashSet<string>(StringComparer.Ordinal);
         foreach (var service in services)
         {
-            if (state.Containers.TryGetValue(service.Name, out var made) && await ImageChangedAsync(made, images.GetValueOrDefault(service.Name, service.Launch.Image), cancellationToken))
+            if (state.Containers.TryGetValue(service.Name, out var made)
+                && (Forced(request, service.Name) || await ImageChangedAsync(made, images.GetValueOrDefault(service.Name, service.Launch.Image), cancellationToken)))
             {
                 stale.Add(service.Name);
             }
@@ -103,6 +104,10 @@ public sealed class ProjectRunner(
             FormerFile(plan, request.File),
             services.Where(service => service.Build is not null).Except(builds).Select(service => service.Name).ToList());
     }
+
+    /// <summary>Whether the service's container is recreated though nothing of it changed: asked for, and the service is one of those named, or none was.</summary>
+    internal static bool Forced(ProjectUpRequest request, string service) =>
+        request.ForceRecreate && (request.File.Services is not { Count: > 0 } named || named.Contains(service, StringComparer.Ordinal));
 
     /// <summary>
     /// The services whose image a save builds, of those with a <c>build</c>,
@@ -356,7 +361,7 @@ public sealed class ProjectRunner(
                 await DependenciesAsync(job, plan, service, stop);
             }
 
-            await ContainerAsync(job, plan, service, images.GetValueOrDefault(service.Name, service.Launch.Image), state, request.Start, stop);
+            await ContainerAsync(job, plan, service, images.GetValueOrDefault(service.Name, service.Launch.Image), state, request, stop);
         }
 
         // Never without the caller having been asked: a container is not removed for having left a file.
@@ -406,7 +411,7 @@ public sealed class ProjectRunner(
         job.Expect(builds.Count);
         foreach (var same in Together(builds))
         {
-            await BuildAsync(job, same, stop, request.NoCache, request.Pull);
+            await BuildAsync(job, same, stop, request.NoCache, request.Pull, request.Args);
         }
 
         job.Say("Built");
@@ -459,7 +464,7 @@ public sealed class ProjectRunner(
     /// goes to the command's standard input as the archive made of it for
     /// this build, and the Dockerfile is named by its path inside it.
     /// </summary>
-    private async Task BuildAsync(Job job, IReadOnlyList<ComposeService> same, CancellationToken stop, bool noCache = false, bool pull = false)
+    private async Task BuildAsync(Job job, IReadOnlyList<ComposeService> same, CancellationToken stop, bool noCache = false, bool pull = false, IReadOnlyList<string>? given = null)
     {
         var build = same[0].Build!;
         var images = same.Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal).ToList();
@@ -489,13 +494,14 @@ public sealed class ProjectRunner(
             .Option("--target", build.Target)
             .Flag("--no-cache", noCache)
             .Flag("--pull", pull);
-        foreach (var value in build.Args)
+        foreach (var value in BuildArgs(build.Args, given ?? []))
         {
             args.Option("--build-arg", value);
         }
 
         args.Add(sent ? "-" : build.Context);
-        job.Note("DEBUG", "wslc " + string.Join(' ', args));
+        // With the arguments' values hidden, as the agent's log says every command: one given to a build may be a token.
+        job.Note("DEBUG", "wslc " + ShownValues.Line(args));
         if (sent)
         {
             await using var archive = await contexts.OpenAsync(build.Context, stop);
@@ -515,6 +521,15 @@ public sealed class ProjectRunner(
         {
             job.Advance();
         }
+    }
+
+    /// <summary>A build's arguments: the file's, and over them the ones given with the build, by their names.</summary>
+    internal static IReadOnlyList<string> BuildArgs(IReadOnlyList<string> file, IReadOnlyList<string> given)
+    {
+        var names = given.Select(NameOf).ToHashSet(StringComparer.Ordinal);
+        return [.. file.Where(arg => !names.Contains(NameOf(arg))), .. given];
+
+        static string NameOf(string arg) => arg.Split('=', 2)[0];
     }
 
     /// <summary>The first <c>wslc</c> that reads a build's context from its standard input.</summary>
@@ -789,8 +804,10 @@ public sealed class ProjectRunner(
     /// The service's container: made, left as it is, started, or recreated when the service changed.
     /// It runs <paramref name="image"/>, its file's or the patch it was moved to; its mark is of the service as its file has it.
     /// </summary>
-    private async Task ContainerAsync(Job job, ComposePlan plan, ComposeService service, string image, State state, bool start, CancellationToken stop)
+    private async Task ContainerAsync(Job job, ComposePlan plan, ComposeService service, string image, State state, ProjectUpRequest request, CancellationToken stop)
     {
+        var start = request.Start;
+        var forced = Forced(request, service.Name);
         var launch = service.Launch with { Image = image, Project = $"{plan.Name}/{service.Name}", ProjectConfig = Hash(service), Start = start };
         if (!state.Containers.TryGetValue(service.Name, out var existing))
         {
@@ -806,7 +823,7 @@ public sealed class ProjectRunner(
                 await containers.StartAsync(launch.Name, stop);
             }
         }
-        else if (existing.Config != launch.ProjectConfig || await ImageChangedAsync(existing, launch.Image, stop))
+        else if (forced || existing.Config != launch.ProjectConfig || await ImageChangedAsync(existing, launch.Image, stop))
         {
             // Not stopped half way: a recreate cut short could leave neither the old container nor the new one.
             // The file is what the container is made from again, whatever was changed in it by hand;
@@ -814,8 +831,8 @@ public sealed class ProjectRunner(
             // Recreated too when the file says the same and its image does not: built again, or pulled
             // anew, since the container was made. A container goes on running the image it was made
             // from, so without this an up after a build left the old code running, saying "unchanged".
-            job.Say(existing.Config == launch.ProjectConfig ? $"Recreating {existing.Name}: its image changed" : $"Recreating {existing.Name}");
-            await containers.RecreateAsync(existing.Id, publishing.Keeping(existing.Name, launch), CancellationToken.None);
+            job.Say(!forced && existing.Config == launch.ProjectConfig ? $"Recreating {existing.Name}: its image changed" : $"Recreating {existing.Name}");
+            await containers.RecreateAsync(existing.Id, publishing.Keeping(existing.Name, launch), CancellationToken.None, request.Timeout);
             stop.ThrowIfCancellationRequested();
         }
         else if (start && !existing.Running)

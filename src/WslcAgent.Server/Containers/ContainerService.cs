@@ -132,18 +132,18 @@ public sealed partial class ContainerService(
     }
 
     /// <summary><c>wslc container stop</c>; a project's container is not stopped while another of the project that depends on it still runs (409).</summary>
-    public async Task StopAsync(string container, CancellationToken cancellationToken = default)
+    public async Task StopAsync(string container, CancellationToken cancellationToken = default, int? timeout = null)
     {
         await dependencies.RequireNoDependentsAsync(WslcArgs.Require(container, "container"), cancellationToken);
-        await wslc.RunAsync(["container", "stop", WslcArgs.Require(container, "container")], TimeSpan.FromSeconds(90), cancellationToken);
+        await wslc.RunAsync(ContainerRestarter.Args("stop", WslcArgs.Require(container, "container"), timeout), ContainerRestarter.Limit(90, timeout), cancellationToken);
         policies.SetDesired(container, RestartPolicyInfo.Stopped);
     }
 
     /// <summary>The restart verb lives in <see cref="ContainerRestarter"/>; a project's container is not restarted while a service its own depends on is not running (409), as it is not started.</summary>
-    public async Task RestartAsync(string container, CancellationToken cancellationToken = default)
+    public async Task RestartAsync(string container, CancellationToken cancellationToken = default, int? timeout = null)
     {
         await RequireDependenciesAsync(container, cancellationToken);
-        await StartedAsync(container, () => restarter.RestartAsync(container, cancellationToken));
+        await StartedAsync(container, () => restarter.RestartAsync(container, cancellationToken, timeout));
     }
 
     public async Task KillAsync(string container, CancellationToken cancellationToken = default)
@@ -199,7 +199,7 @@ public sealed partial class ContainerService(
     /// container is started again as it was. Only a rehearsal that passed
     /// removes it, and the restore stays as the net behind that.
     /// </summary>
-    public async Task<ContainerCreated> RecreateAsync(string container, ContainerLaunchRequest request, CancellationToken cancellationToken = default)
+    public async Task<ContainerCreated> RecreateAsync(string container, ContainerLaunchRequest request, CancellationToken cancellationToken = default, int? timeout = null)
     {
         var id = WslcArgs.Require(container, "container");
         var snapshot = await InspectAsync(id, cancellationToken);
@@ -222,7 +222,7 @@ public sealed partial class ContainerService(
         events.Publish(new ChangeNotice([ChangeNotice.Container]));
         try
         {
-            var created = await RecreateHeldAsync(id, snapshot, request, cancellationToken);
+            var created = await RecreateHeldAsync(id, snapshot, request, timeout, cancellationToken);
             registry.Recreated(Resources.ResourceRegistry.Container, snapshot.Id, created.Id, request.Name.Trim());
             return created;
         }
@@ -235,7 +235,7 @@ public sealed partial class ContainerService(
     }
 
     /// <summary>The recreate itself, its registry entry held by <see cref="RecreateAsync"/>.</summary>
-    private async Task<ContainerCreated> RecreateHeldAsync(string id, ContainerInspection snapshot, ContainerLaunchRequest request, CancellationToken cancellationToken)
+    private async Task<ContainerCreated> RecreateHeldAsync(string id, ContainerInspection snapshot, ContainerLaunchRequest request, int? timeout, CancellationToken cancellationToken)
     {
         // The new image is checked before the container is touched: refused, the container runs on as it
         // was. Its own restore below is not checked, since it is what was already running.
@@ -250,7 +250,7 @@ public sealed partial class ContainerService(
 
         try
         {
-            await wslc.RunAsync(["container", "stop", id], TimeSpan.FromSeconds(90), cancellationToken);
+            await wslc.RunAsync(ContainerRestarter.Args("stop", id, timeout), ContainerRestarter.Limit(90, timeout), cancellationToken);
         }
         catch (WslcException ex)
         {

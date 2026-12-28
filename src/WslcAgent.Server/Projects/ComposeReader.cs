@@ -18,6 +18,7 @@ namespace WslcAgent.Server.Projects;
 /// <param name="Networks">The networks there are on the machine, by name: how an external one that is missing is said on its line before anything runs. Not given, nothing is said of it.</param>
 /// <param name="Volumes">The volumes there are on the machine, the same way.</param>
 /// <param name="Contexts">The build contexts a client on another machine sent, each as the file writes it with the archive kept for it on this machine; an empty path for one the client says it will send. A <c>build</c> named here needs no folder.</param>
+/// <param name="NoDependencies">Of the services asked for by name, those alone, without the ones they depend on.</param>
 public sealed record ComposeSource(
     string Name,
     string Folder,
@@ -28,7 +29,8 @@ public sealed record ComposeSource(
     IReadOnlyCollection<string>? Services = null,
     IReadOnlyCollection<string>? Networks = null,
     IReadOnlyCollection<string>? Volumes = null,
-    IReadOnlyDictionary<string, string>? Contexts = null);
+    IReadOnlyDictionary<string, string>? Contexts = null,
+    bool NoDependencies = false);
 
 /// <summary>An entry of a folder of the agent's machine, as the reader needs it to place a mount.</summary>
 /// <param name="Name">Its name.</param>
@@ -298,7 +300,7 @@ public static partial class ComposeReader
             var next = new Queue<string>(named);
             while (next.TryDequeue(out var name))
             {
-                if (!taken.Add(name) || !services.TryGetValue(name, out var service))
+                if (!taken.Add(name) || source.NoDependencies || !services.TryGetValue(name, out var service))
                 {
                     continue;
                 }

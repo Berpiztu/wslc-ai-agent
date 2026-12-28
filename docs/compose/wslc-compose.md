@@ -127,8 +127,8 @@ A development agent is reached the same way:
 | Command | What it does | The agent's call |
 |---|---|---|
 | `config` | Prints the file, each line followed by what the agent makes of it as a comment (`# converted: …`, `# NOT SUPPORTED: …`), so the output is still the file. Nothing is run. `-q` prints nothing of the file, as Compose's does; `--services`, `--profiles`, `--images`, `--volumes` and `--variables` print that list instead, a name a line | `POST /projects/plan` |
-| `build` | Builds the images the file's services are built from, one after another, and makes nothing else: no network, no volume, no container. Services built from the same context and Dockerfile are built once, and the image takes each one's name. Followed line by line, with what the build prints. `--no-cache` builds every layer again; `--pull` asks the registry for the base images again | `POST /projects/build`, `GET /projects/jobs/{id}` |
-| `up` | Saves the file as a project and starts it: on a project that exists, only what changed is recreated. Followed line by line until it ends. `--no-start` creates the containers and leaves them stopped; `--remove-orphans` removes the project's containers whose service the file no longer has (they are named, and kept, without it); a project last saved from another file (two files with the same `name:`) is said, and `Replace it? [y/N]` asked: `-y` answers yes, and without a terminal to ask on nothing else does, so the up stops there; Without `-d` it then stays with the containers it brought up and shows their logs as they are written, each line said by its container, until they have all ended or Ctrl+C, which stops them; with `-d` it comes back once they are up. When one of them could not start, it stays with the ones that run all the same, and ends as the failure it was. An image is built only when it is not there, and `up` says which it did not build: after a change in the sources, `--build` builds them all, from the cache where nothing changed; `--no-build` builds none, and an image that is not there stops the up. `--attach SERVICE` shows the logs of that service alone, `--no-attach SERVICE` leaves its out, and `--attach-dependencies` adds those of the services the named ones depend on; what is brought up is the same | `POST /projects/preview`, `/projects/up`, `GET /projects/jobs/{id}` |
+| `build` | Builds the images the file's services are built from, one after another, and makes nothing else: no network, no volume, no container. Services built from the same context and Dockerfile are built once, and the image takes each one's name. Followed line by line, with what the build prints. `--no-cache` builds every layer again; `--pull` asks the registry for the base images again; `--build-arg NAME=VALUE` gives a build argument, over the file's (by its name alone, with the value this terminal has for it) | `POST /projects/build`, `GET /projects/jobs/{id}` |
+| `up` | Saves the file as a project and starts it: on a project that exists, only what changed is recreated. Followed line by line until it ends. `--force-recreate` recreates the containers of the services named, or of all of them, though nothing changed; `--no-start` creates the containers and leaves them stopped; `--remove-orphans` removes the project's containers whose service the file no longer has (they are named, and kept, without it); a project last saved from another file (two files with the same `name:`) is said, and `Replace it? [y/N]` asked: `-y` answers yes, and without a terminal to ask on nothing else does, so the up stops there; Without `-d` it then stays with the containers it brought up and shows their logs as they are written, each line said by its container, until they have all ended or Ctrl+C, which stops them; with `-d` it comes back once they are up. When one of them could not start, it stays with the ones that run all the same, and ends as the failure it was. An image is built only when it is not there, and `up` says which it did not build: after a change in the sources, `--build` builds them all, from the cache where nothing changed; `--no-build` builds none, and an image that is not there stops the up. `--attach SERVICE` shows the logs of that service alone, `--no-attach SERVICE` leaves its out, and `--attach-dependencies` adds those of the services the named ones depend on; what is brought up is the same | `POST /projects/preview`, `/projects/up`, `GET /projects/jobs/{id}` |
 | `down` | Stops and removes the project's containers and its networks; `-v` its volumes too | `POST /projects/{name}/down` |
 | `start`, `stop`, `restart` | The verb on the project's containers, in the order its services depend on each other. A restart is of the ones that run | `POST /projects/{name}/start`, `/stop`, `/restart` |
 | `logs` | What the project's containers wrote, as one log in the order it was written, each line said by its container, the names in a column and each in its colour. `-f` goes on showing what is written, until Ctrl+C; `-n N` begins with the last N lines of each container (all of them without it); `-t` adds the moment of each line; `--since` reads from a moment on; `--no-log-prefix` prints the lines alone. With services' names, theirs alone. A container that could not start says so there | `GET /projects/{name}/logs` |
@@ -190,8 +190,7 @@ then the ones of `--env-file`, then the ones in the `.env` beside the file.
 
 The command line is Compose's own, whole: a script written for Compose has
 its first word changed and runs. So every option Compose has for these
-commands is taken, and none of them is an error. The line is read as Compose
-reads it:
+commands is known. The line is read as Compose reads it:
 
 - Before the command stand the options of every command (`-f`, `-p`,
   `--profile`…); after it, its own, before or after the services' names. The
@@ -211,21 +210,41 @@ Each option gets one of three things:
   read and judged and nothing of it is printed.
 - **Taken, with nothing to do**, since what it asks for is what happens
   anyway or is about a choice this command does not offer: `up
-  --quiet-pull`; `build -q`, `--with-dependencies`; `ps --no-trunc`;
-  `--compatibility`, `--parallel`.
-- **Not there yet**: the command says so on the error stream (`--wait is
-  not there yet in wslc-compose up: it goes on without it`) and goes on, so
-  the script reaches its end. Among them `up --force-recreate`,
-  `--no-recreate`, `--no-deps`, `--pull POLICY`, `--scale`,
-  `--wait`, `-t`; `build --build-arg`, `--push`; `down --rmi`,
-  `--remove-orphans`; `stop -t`; `ps --filter`, `--status`; `config
-  --format`, `-o`; a template in `--format`.
+  --quiet-pull`; `build -q`, `--with-dependencies`; `down
+  --remove-orphans` (a down removes every container of the project);
+  `restart --no-deps`; `ps --no-trunc`; `--compatibility`, `--parallel`.
+- **Not there yet**: the command says so, does nothing and ends with exit
+  code `2` (`wslc-compose up has no --no-recreate, --scale yet. Nothing was
+  done.`): going on without one, a script would reach its end having done
+  something else than it asked for. Among them `up --no-recreate`,
+  `--pull POLICY`, `--scale`, `--abort-on-container-exit`,
+  `--exit-code-from`; `start --wait`; `build --push`, `--check`; `down
+  --rmi`; `ps --filter`, `--status`; `config --format`, `-o`; a template in
+  `--format`. Only the few that change nothing of what comes out are let go
+  by, with a warning: `build --builder`, `--memory`, `--provenance`,
+  `--sbom`; `ps --orphans`.
 
 What is refused is what Compose refuses: an option it does not have, one
 of another command (`ps --no-cache`), or a command's own before the command
 (`-d up`). `--dry-run` is done by every command
 that changes something, never let go by: an option that makes a command
 harmless cannot be one that is ignored.
+
+**Stopping.** `down` stops each container before it removes it, as Compose
+does, so what it runs ends as it should; `-t SECONDS`, in `up`, `down`,
+`stop` and `restart`, is what each one is given before it is killed, and
+without it, its own time (`stop_grace_period`).
+
+**Only some services.** `up --no-deps web` brings up `web` without the
+services it depends on. The agent's rule stands: a container that is not
+running is not started while a service it depends on is not running, and the
+command says which.
+
+**Until they are ready.** `up --wait` comes back when the services are
+running, or healthy when they have a health check, and fails (exit code `1`)
+as soon as one ends or is unhealthy, or when `--wait-timeout SECONDS` is over;
+the containers are left as they are. One that others wait to end
+(`service_completed_successfully`) is ready when it has ended well.
 
 ## What it answers
 
@@ -289,8 +308,8 @@ and `watch`: the command answers that it has none yet (exit code `2`). Services'
 `ps` and `config`.
 
 **Options.** The ones listed above as *Not there yet*
-([Every option Compose has](#every-option-compose-has)): they are taken,
-said on the error stream, and the command goes on without them.
+([Every option Compose has](#every-option-compose-has)): the command says
+which and does nothing.
 
 **Several files as one.** More than one `-f`, a `compose.override.yaml`
 beside the file (the plan says it is there and was not read), `include` and
