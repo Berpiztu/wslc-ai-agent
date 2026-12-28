@@ -110,6 +110,19 @@ public sealed class CliActivityTests
     }
 
     [Fact]
+    public void A_list_cut_short_is_a_warning_with_its_output()
+    {
+        var written = new List<(LogLevel Level, string Message)>();
+        var activity = new CliActivity(new CapturingLogger(written));
+
+        activity.Finish(activity.Start(["container", "stats", "--all", "--format", "json"]), TimeSpan.FromSeconds(2), 0, "success", "{\"ID\":\"a\"}\n{\"ID\":\"b", "");
+
+        var (level, message) = Assert.Single(written);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.EndsWith("Output:\n{\"ID\":\"a\"}\n{\"ID\":\"b", message);
+    }
+
+    [Fact]
     public void A_list_read_names_nothing()
     {
         Assert.True(CliTraceDescription.IsListRead(["container", "list", "--all", "--format", "json"]));
