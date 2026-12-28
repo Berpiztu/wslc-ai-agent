@@ -38,6 +38,27 @@ public sealed class ProjectGapsTests
         Assert.NotNull((await gaps.AnnotateAsync([Member("getemails")], complete: true))[0].MissingServices);
     }
 
+    [Fact]
+    public async Task A_list_begun_before_a_save_ended_says_nothing_of_the_project()
+    {
+        var gaps = Gaps();
+        var opened = 0;
+        gaps.Opened += _ => opened++;
+
+        // backend is being recreated as the list is read, and is back by the time it is looked at.
+        gaps.Hold("shop");
+        var reading = gaps.Reading();
+        gaps.Release("shop");
+        Assert.Null((await gaps.AnnotateAsync([Member("getemails")], complete: true, reading: reading))[0].MissingServices);
+        Assert.Equal(0, opened);
+
+        // One begun after it does, and an old list does not close the gap it found.
+        await gaps.AnnotateAsync([Member("getemails")], complete: true, reading: gaps.Reading());
+        await gaps.AnnotateAsync([Member("getemails"), Member("backend")], complete: true, reading: reading);
+        Assert.NotNull(gaps.Of("shop"));
+        Assert.Equal(1, opened);
+    }
+
     private static ProjectGaps Gaps()
     {
         var options = Options.Create(new WslcOptions { DataDirectory = TestHost.TempDataDirectory() });

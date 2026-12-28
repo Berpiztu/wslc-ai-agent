@@ -270,7 +270,7 @@ public sealed class ProjectLifecycle(
     /// <summary>The project's containers, in the order its services start in; by name where the file kept does not say.</summary>
     private async Task<List<ContainerSummary>> MembersAsync(string name, ComposePlan? plan, CancellationToken cancellationToken)
     {
-        var members = (await containers.ListAsync(all: true, cancellationToken: cancellationToken)).Containers
+        var members = (await containers.ListAsync(all: true, cancellationToken: cancellationToken, stats: false)).Containers
             .Where(container => container.Project == name)
             .ToList();
         if (members.Count == 0 && plan is null)

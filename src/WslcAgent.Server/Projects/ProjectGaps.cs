@@ -26,6 +26,10 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
     /// <summary>The projects being saved now, how many saves each: their containers are on their way, not missing.</summary>
     private readonly Dictionary<string, int> _saving = new(StringComparer.Ordinal);
 
+    /// <summary>How many saves have ended so far, and at which of them each project's last one did: a list begun before it may lack what it made (<see cref="Reading"/>).</summary>
+    private readonly Dictionary<string, long> _saved = new(StringComparer.Ordinal);
+    private long _ended;
+
     /// <summary>The kept file read, by project and the moment it was kept: its services' container names and what each depends on; read again only when it changes.</summary>
     private readonly Dictionary<string, (DateTimeOffset SavedAt, ComposePlan? Plan)> _plans = new(StringComparer.Ordinal);
 
@@ -58,6 +62,23 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
             {
                 _saving[project]--;
             }
+
+            _saved[project] = ++_ended;
+        }
+    }
+
+    /// <summary>
+    /// Taken before the containers are listed, and given back with the list
+    /// (<see cref="AnnotateAsync"/>). A container that is recreated is not
+    /// there for a moment: a list read in that moment and looked at once the
+    /// save is over showed a gap that was none, and the whole project was
+    /// started again for it, its database included.
+    /// </summary>
+    public long Reading()
+    {
+        lock (_gate)
+        {
+            return _ended;
         }
     }
 
@@ -106,7 +127,8 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
     /// whose it is. Only a list of every container can tell a container is
     /// gone; any other is left as it is.
     /// </summary>
-    public async Task<IReadOnlyList<ContainerSummary>> AnnotateAsync(IReadOnlyList<ContainerSummary> containers, bool complete, CancellationToken cancellationToken = default)
+    /// <param name="reading">When the list was begun (<see cref="Reading"/>): of a project saved since, it says nothing.</param>
+    public async Task<IReadOnlyList<ContainerSummary>> AnnotateAsync(IReadOnlyList<ContainerSummary> containers, bool complete, CancellationToken cancellationToken = default, long reading = long.MaxValue)
     {
         if (!complete)
         {
@@ -115,7 +137,7 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
 
         var projects = containers.Select(row => row.Project).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
         var gaps = new Dictionary<string, ProjectGap>(StringComparer.Ordinal);
-        foreach (var project in projects.Where(project => !Saving(project)))
+        foreach (var project in projects.Where(project => !Changing(project, reading)))
         {
             var missing = Missing(project, containers);
             if (missing.Count == 0)
@@ -144,7 +166,7 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
             gaps[project] = new ProjectGap(project, missing, holders, Of(project)?.Since ?? DateTimeOffset.Now, blocked);
         }
 
-        Say(gaps, projects);
+        Say(gaps, projects, reading);
         if (gaps.Count == 0)
         {
             return containers;
@@ -167,11 +189,12 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
         })];
     }
 
-    private bool Saving(string project)
+    /// <summary>The project is being saved, or was after the reading began: what the list lacks of it may be on its way, or there already.</summary>
+    private bool Changing(string project, long reading)
     {
         lock (_gate)
         {
-            return _saving.ContainsKey(project);
+            return _saving.ContainsKey(project) || _saved.GetValueOrDefault(project) > reading;
         }
     }
 
@@ -217,7 +240,7 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
         id.Length > 0 && kept.Length > 0 && (kept.StartsWith(id, StringComparison.OrdinalIgnoreCase) || id.StartsWith(kept, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A gap written once as it opens or changes, as a warning, and once as it closes; a project no longer listed at all is let go without a word.</summary>
-    private void Say(Dictionary<string, ProjectGap> gaps, HashSet<string> projects)
+    private void Say(Dictionary<string, ProjectGap> gaps, HashSet<string> projects, long reading)
     {
         var opened = new List<ProjectGap>();
         lock (_gate)
@@ -233,7 +256,7 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
                 _gaps[project] = gap;
             }
 
-            foreach (var closed in _gaps.Keys.Where(project => !gaps.ContainsKey(project) && !_saving.ContainsKey(project)).ToList())
+            foreach (var closed in _gaps.Keys.Where(project => !gaps.ContainsKey(project) && !Changing(project, reading)).ToList())
             {
                 _gaps.Remove(closed);
                 if (projects.Contains(closed))

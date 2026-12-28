@@ -49,6 +49,35 @@ public sealed class CachingWslcRunnerTests
     }
 
     [Fact]
+    public async Task A_list_does_not_join_one_launched_before_a_change()
+    {
+        using var begun = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var lists = 0;
+        var runner = new FakeWslcRunner()
+            .Answer("container rm --force web", "")
+            .AnswerWhen(args => args.Contains("list"), _ =>
+            {
+                // The first one is still being read when the change comes.
+                if (Interlocked.Increment(ref lists) == 1)
+                {
+                    begun.Set();
+                    goOn.Wait(TimeSpan.FromSeconds(20));
+                }
+            });
+        var cache = Cache(runner);
+
+        var before = Run(cache, List);
+        Assert.True(begun.Wait(TimeSpan.FromSeconds(10)));
+        await Run(cache, "container rm --force web");
+        await Run(cache, List).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(2, lists);
+        goOn.Set();
+        await before;
+    }
+
+    [Fact]
     public async Task One_containers_stats_and_other_reads_always_run()
     {
         var runner = new FakeWslcRunner().Answer("container stats web --format json", "{}").Answer("container inspect web --format json", "[]");

@@ -19,8 +19,8 @@ public static class ContainerEndpoints
     {
         var group = api.MapGroup("/containers");
 
-        group.MapGet("", async Task<Ok<ContainerListResponse>> (IContainerService containers, bool all = true, bool helpers = false, CancellationToken ct = default) =>
-                TypedResults.Ok(await containers.ListAsync(all, helpers, ct)))
+        group.MapGet("", async Task<Ok<ContainerListResponse>> (IContainerService containers, bool all = true, bool helpers = false, bool stats = true, CancellationToken ct = default) =>
+                TypedResults.Ok(await containers.ListAsync(all, helpers, ct, stats)))
             .WithName("ListContainers");
 
         group.MapPost("", (ContainerLaunchRequest request, IContainerService containers, CancellationToken ct) => containers.CreateAsync(request, ct))
