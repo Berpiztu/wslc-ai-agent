@@ -603,7 +603,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
     private async Task<int> DownAsync()
     {
-        var project = await _file.ProjectNameAsync(Stop);
+        var (project, file) = await _file.ProjectAsync(Stop);
         // An older agent would remove what was only asked about, or a run's container, at work as it may be.
         if (agent.ApiLevel < DownAsCompose && (arguments.Has(Arguments.DryRun) || arguments.Services.Count > 0
             || (!arguments.Has(Arguments.RemoveOrphans) && (await OfProjectAsync(project, oneOffs: true)).Any(container => container.OneOff.Length > 0))))
@@ -613,7 +613,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
 
         // Stopped before they are removed, as Compose does: what they run ends as it should, and is not killed.
         var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption), arguments.Services, arguments.Last(Arguments.Rmi),
-            RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), DryRun: arguments.Has(Arguments.DryRun));
+            RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), DryRun: arguments.Has(Arguments.DryRun), File: file);
         var removed = await Api.DownProjectAsync(project, down, Stop);
         if (DryRun(removed.Done.Select(what => $"would remove {(what.Contains(' ') ? what : $"container {what}")}")))
         {

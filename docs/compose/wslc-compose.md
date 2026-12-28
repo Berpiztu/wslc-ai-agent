@@ -174,6 +174,8 @@ names and would bring up the whole project.
 `ps web` and `config web` are of those services alone too. `down web` takes
 `web` and the services that depend on it, as Compose does, and leaves the
 others running; the networks go once no service of the project is left.
+A `down` leaves the volumes; `down -v` after it still removes them, known from
+the file, and with nothing left to remove it says so and ends well.
 The list of what is missing is at the end:
 [Not there yet](#not-there-yet).
 

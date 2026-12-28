@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,34 @@ public sealed class ProjectDownTests(WebApplicationFactory<Program> factory) : I
     public async Task A_dry_run_removes_nothing()
     {
         Assert.Empty(await RemovedAsync(new ProjectDownRequest(DryRun: true), kept: ["db", "web", "mail"]));
+    }
+
+    [Fact]
+    public async Task A_down_with_volumes_after_another_down_takes_them_from_the_file_sent()
+    {
+        var runner = new FakeWslcRunner()
+            .Answer("volume list --format json", """{"Name":"shop_data"}""")
+            .AnswerWhen(_ => true, "");
+        using var agent = factory.Agent(runner);
+        using var client = agent.CreateClient();
+        var file = new ComposePlanRequest(Yaml: """
+            services:
+              db:
+                image: img
+                volumes: ["data:/data"]
+            volumes:
+              data:
+            """);
+
+        // Known by its name alone, there is nothing of it here.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("api/v1/projects/shop/down", new ProjectDownRequest(Volumes: true))).StatusCode);
+
+        // Without being asked for they stay, and nothing left to remove is no failure.
+        (await client.PostAsJsonAsync("api/v1/projects/shop/down", new ProjectDownRequest(File: file))).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(runner.Calls, call => call is ["volume", "remove", ..]);
+
+        (await client.PostAsJsonAsync("api/v1/projects/shop/down", new ProjectDownRequest(Volumes: true, File: file))).EnsureSuccessStatusCode();
+        Assert.Contains(runner.Calls, call => call is ["volume", "remove", "shop_data"]);
     }
 
     /// <summary>The containers a down removed, in order, by the service or the name each is known by here; and what is kept of the project after it.</summary>

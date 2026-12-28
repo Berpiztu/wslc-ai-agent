@@ -342,8 +342,9 @@ public sealed record ProjectLogLine(string Container, string Service, string Tim
 /// <param name="Images">The images of its services removed too: <c>local</c>, the ones built here with no name of their own, or <c>all</c>.</param>
 /// <param name="RemoveOrphans">The containers a <c>run</c> made and those of services the file no longer has: true, they go; false, they stay. Null, they go with a whole project and stay with <paramref name="Services"/>.</param>
 /// <param name="DryRun">Nothing is removed: the answer's <c>done</c> is what would be.</param>
+/// <param name="File">The project's file, as for a plan: what its networks, volumes and images are known from when the agent keeps none for it, as after another down.</param>
 public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null, IReadOnlyList<string>? Services = null, string Images = "",
-    bool? RemoveOrphans = null, bool DryRun = false);
+    bool? RemoveOrphans = null, bool DryRun = false, ComposePlanRequest? File = null);
 
 /// <summary>Body of <c>POST /api/v1/projects/run</c>: a container made from a service for one task, beside the project's own (<c>wslc-compose run</c>). Made, not started.</summary>
 /// <param name="File">The file, as for a plan.</param>

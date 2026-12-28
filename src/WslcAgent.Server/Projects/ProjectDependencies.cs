@@ -32,6 +32,10 @@ public sealed class ProjectDependencies(ProjectStore store, IProjectService proj
         }
     }
 
+    /// <summary>The project's file as a caller sent it, read as the project of that name.</summary>
+    public Task<ComposePlan> SentAsync(string name, ComposePlanRequest file, CancellationToken cancellationToken = default) =>
+        projects.PlanAsync(file with { Name = name }, cancellationToken);
+
     /// <summary>The services a service depends on, by the file kept; none when no file is kept.</summary>
     public static IEnumerable<string> Needs(ComposePlan? plan, string service) =>
         plan?.Services.FirstOrDefault(other => other.Name == service)?.DependsOn.Select(dependency => dependency.Service) ?? [];

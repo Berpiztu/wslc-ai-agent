@@ -197,9 +197,19 @@ internal sealed class ComposeFile(AgentConnection agent, Arguments arguments)
     /// names projects (lower case); without a name, the one the file makes.
     /// </summary>
     public async Task<string> ProjectNameAsync(CancellationToken cancellationToken) =>
-        arguments.Project.Length > 0 && !Exists()
-            ? arguments.Project.ToLowerInvariant()
-            : (await ReadAsync(cancellationToken)).Plan.Name;
+        (await ProjectAsync(cancellationToken)).Name;
+
+    /// <summary>The same, with the request its file is read by; null when it is taken by its name alone.</summary>
+    public async Task<(string Name, ComposePlanRequest? File)> ProjectAsync(CancellationToken cancellationToken)
+    {
+        if (arguments.Project.Length > 0 && !Exists())
+        {
+            return (arguments.Project.ToLowerInvariant(), null);
+        }
+
+        var (request, plan) = await ReadAsync(cancellationToken);
+        return (plan.Name, request);
+    }
 
     private async Task<ComposePlanRequest> RequestAsync(CancellationToken cancellationToken)
     {
