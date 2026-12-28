@@ -595,6 +595,7 @@ All scripts live in the repository root and work from any current directory.
 | `deploy-release.ps1` | Publish a release: raise the repository's version above every build, commit, tag and push; GitHub Actions builds the three installers and publishes the release. `-Local -Publish` builds and uploads them from this machine instead ([releasing.md](docs/developer/releasing.md)). |
 | `start-sandbox.ps1` | A clean Windows in Windows Sandbox, to try the Quick start as a new user ([clean-machine-test.md](docs/developer/clean-machine-test.md)). |
 | `build.ps1` | Restore, build, test: what CI runs. `-NoClient` leaves the MAUI client out, as CI's quick build does. |
+| `build-lite.ps1` | `build.ps1 -NoClient`: the agent, its web UI, the tray, `wslc-compose` and the tests, without the MAUI client or the plugins. |
 | `start-agent.ps1` | Build and run the agent in Development on http://127.0.0.1:8070. `-Port`, `-NoBuild`, `-Watch` (dotnet watch, hot reload on save). |
 | `debug-client.ps1` | Debug build of the Windows client and launch it against `-AgentUrl` (default the local agent). |
 | `debug-android.ps1` | Debug build of the Android client, deploy to an emulator or phone and launch it against `-AgentUrl` (default `http://10.0.2.2:8070/`, the host as seen from the emulator). |

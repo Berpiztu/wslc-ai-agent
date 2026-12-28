@@ -14,6 +14,7 @@ namespace WslcAgent.Server.Wslc;
 /// <item>A read younger than <see cref="WslcOptions.ReadCacheSeconds"/> is served from memory.</item>
 /// <item>Identical reads at the same time share one launch, which none of them can cancel for the others.</item>
 /// <item><c>stats</c> is served stale for up to <see cref="StaleWindows"/> windows while it refreshes behind.</item>
+/// <item>A <c>stats</c> with a row cut short is not kept: the next read asks again.</item>
 /// <item>Any command that may change state clears the cache, whether it worked or not: a failed start or rm may have changed things half-way.</item>
 /// </list>
 /// Only whole-list reads are cached: <c>list</c> and <c>stats</c> of every
@@ -222,9 +223,10 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
         try
         {
             var result = await inner.RunAsync(args, cancellationToken: CancellationToken.None, session: session);
+            var keep = !IsBrokenStats(args, result);
             lock (_gate)
             {
-                if (generation == _generation)
+                if (keep && generation == _generation)
                 {
                     _cache[key] = (Stopwatch.GetTimestamp(), result);
                 }
@@ -240,6 +242,10 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
             }
         }
     }
+
+    /// <summary>A <c>stats</c> printed as JSON that does not parse.</summary>
+    private static bool IsBrokenStats(IReadOnlyList<string> args, WslcResult result) =>
+        CachedRead(args) == true && args.Contains("json") && !WslcJson.IsWhole(result.Stdout);
 
     /// <summary>A refresh nobody is waiting for: a failure only means the next read tries again.</summary>
     private async Task RefreshBehindAsync(Task<WslcResult> refresh)

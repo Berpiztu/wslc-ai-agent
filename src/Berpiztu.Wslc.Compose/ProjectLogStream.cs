@@ -17,6 +17,9 @@ internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOn
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(1);
 
+    /// <summary>How many times in a row the agent may fail to answer before the following is given up.</summary>
+    private const int MaxFailures = 5;
+
     /// <summary>The colours the containers take in turn, as they first write.</summary>
     private static readonly string[] Colours = [Terminal.Cyan, Terminal.Yellow, Terminal.Green, Terminal.Magenta, Terminal.Blue];
 
@@ -51,18 +54,54 @@ internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOn
         return logs.Lines.Count > 0;
     }
 
-    /// <summary>Follows the logs until <paramref name="until"/> says to stop (asked after each reading) or the command is stopped.</summary>
+    /// <summary>
+    /// Follows the logs until <paramref name="until"/> says to stop (asked
+    /// after each reading) or the command is stopped. The containers go on
+    /// whatever the agent answers, so one failed answer does not end it.
+    /// </summary>
     public async Task FollowAsync(Func<Task<bool>> until, CancellationToken cancellationToken)
     {
-        while (!await until())
+        while (!await InsistAsync(until, cancellationToken))
         {
             await Task.Delay(Every, cancellationToken);
-            await ReadAsync(0, cancellationToken);
+            await InsistAsync(() => ReadAsync(0, cancellationToken), cancellationToken);
         }
 
         // What was written between the last reading and the end.
-        await ReadAsync(0, cancellationToken);
+        await InsistAsync(() => ReadAsync(0, cancellationToken), cancellationToken);
     }
+
+    /// <summary>Asks the agent, again every second while it fails; the last failure is thrown, once it is said that the containers were left as they are.</summary>
+    private static async Task<bool> InsistAsync(Func<Task<bool>> ask, CancellationToken cancellationToken)
+    {
+        for (var failures = 1; ; failures++)
+        {
+            try
+            {
+                return await ask();
+            }
+            catch (Exception ex) when (MayPass(ex, cancellationToken))
+            {
+                if (failures == MaxFailures)
+                {
+                    Terminal.Warning($"The logs are no longer followed: the agent failed {MaxFailures} times in a row. This stopped no container; wslc-compose logs -f goes back to them.");
+                    throw;
+                }
+            }
+
+            await Task.Delay(Every, cancellationToken);
+        }
+    }
+
+    /// <summary>A failure the next try may not find: not a project that is gone, nor a sign-in that is missing, nor the command being stopped.</summary>
+    private static bool MayPass(Exception ex, CancellationToken cancellationToken) => ex switch
+    {
+        _ when ex.IsSignInRequired() => false,
+        AgentApiException api => api.StatusCode != 404,
+        HttpRequestException => true,
+        OperationCanceledException => !cancellationToken.IsCancellationRequested,
+        _ => false,
+    };
 
     private void Print(ProjectLogLine line)
     {

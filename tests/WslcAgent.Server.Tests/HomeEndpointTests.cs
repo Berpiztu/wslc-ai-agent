@@ -38,6 +38,20 @@ public sealed class HomeEndpointTests(WebApplicationFactory<Program> factory)
     }
 
     [Fact]
+    public async Task A_stats_row_cut_short_is_left_out_and_with_no_other_it_is_an_error_sample()
+    {
+        const string cut = "{\"ID\":\"b\",\"Name\":\"d";
+        const string whole = "{\"ID\":\"a\",\"Name\":\"web\",\"CPUPerc\":\"1.50%\",\"MemUsage\":\"100MiB / 7GiB\"}";
+
+        var some = await factory.ClientWith(new FakeWslcRunner().Answer(Stats, $"{whole}\n{cut}\n{whole}\n")).GetFromJsonAsync<HomeRuntime>("/api/v1/home/metrics/runtime");
+        var none = await factory.ClientWith(new FakeWslcRunner().Answer(Stats, cut)).GetFromJsonAsync<HomeRuntime>("/api/v1/home/metrics/runtime");
+
+        Assert.False(some!.Error);
+        Assert.Equal(3, some.CpuUsedPercent);
+        Assert.True(none!.Error);
+    }
+
+    [Fact]
     public async Task The_dashboard_is_kept_as_written_and_a_user_with_none_is_given_the_default()
     {
         var client = factory.ClientWith(new FakeWslcRunner());

@@ -253,6 +253,11 @@ and their logs are being shown (an `up` without `-d`), Ctrl+C stops the
 containers, as it does under Compose, and a second one leaves them running
 and comes back. During a `logs -f` it only ends the following.
 
+While logs are followed (an `up` without `-d`, a `logs -f`), an answer the
+agent fails to give is asked for again every second. After five failures in
+a row the command gives up with exit code `1`, and says that it stopped no
+container and that `wslc-compose logs -f` goes back to the logs.
+
 An `up` without `-d` that could not start every container says which one
 and why, and then shows the logs of the ones that are running, the failed
 one's line among them, as it would have had they all come up. It comes back

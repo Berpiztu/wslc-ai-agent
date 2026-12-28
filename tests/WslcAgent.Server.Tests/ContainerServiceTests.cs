@@ -81,6 +81,44 @@ public sealed class ContainerServiceTests
     }
 
     [Fact]
+    public async Task A_stats_row_cut_short_leaves_only_its_container_without_figures()
+    {
+        var rows = FakeWslcRunner.Fixture("container-stats.ndjson").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var runner = new FakeWslcRunner()
+            .Answer("container list --all --format json", FakeWslcRunner.Fixture("container-list.ndjson"))
+            .Answer("container stats --all --format json", $"{rows[0]}\n{rows[1][..53]}\n{{\"ID\":\"c\",\"Name\":\"other\"}}\n");
+
+        var response = await Service(runner).ListAsync(all: true);
+
+        Assert.Equal(["", "0.40%"], response.Containers.Select(c => c.CpuPercent));
+    }
+
+    [Fact]
+    public async Task A_single_stats_row_cut_short_still_returns_the_list()
+    {
+        var runner = new FakeWslcRunner()
+            .Answer("container list --all --format json", FakeWslcRunner.Fixture("container-list.ndjson"))
+            .Answer("container stats --all --format json", FakeWslcRunner.Fixture("container-stats.ndjson")[..53]);
+
+        var response = await Service(runner).ListAsync(all: true);
+
+        Assert.Equal(2, response.Containers.Count);
+        Assert.All(response.Containers, c => Assert.Equal("", c.CpuPercent));
+    }
+
+    [Fact]
+    public async Task Stats_that_take_too_long_still_return_the_list()
+    {
+        var runner = new FakeWslcRunner()
+            .Answer("container list --all --format json", FakeWslcRunner.Fixture("container-list.ndjson"))
+            .AnswerWhen(args => args.Contains("stats"), _ => throw new TimeoutException("timed out"));
+
+        var response = await Service(runner).ListAsync(all: true);
+
+        Assert.Equal(2, response.Containers.Count);
+    }
+
+    [Fact]
     public async Task Helper_containers_are_hidden_unless_asked_for()
     {
         var helper = "{\"ID\":\"aaaaaaaaaaaa\",\"Names\":\"wslc-agent-files-1234\",\"Image\":\"alpine\",\"State\":\"running\",\"Labels\":\"\",\"Ports\":\"\"}\n";

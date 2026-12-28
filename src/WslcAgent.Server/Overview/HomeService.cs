@@ -98,8 +98,7 @@ public sealed class HomeService(
 
     /// <summary><c>container stats --all</c>, or null when the CLI could not say.</summary>
     private Task<IReadOnlyList<JsonElement>?> StatsRowsAsync(CancellationToken cancellationToken) =>
-        Probe<IReadOnlyList<JsonElement>>(async () =>
-            WslcJson.ParseRows((await wslc.RunAsync(["container", "stats", "--all", "--format", "json"], cancellationToken: cancellationToken)).Stdout).ToList());
+        Probe(() => StatsRows.ReadAsync(wslc, all: true, cancellationToken));
 
     /// <summary>The probe's answer, or null when the CLI failed, is missing or timed out: the card shows "Unavailable".</summary>
     private static async Task<T?> Probe<T>(Func<Task<T>> probe) where T : class

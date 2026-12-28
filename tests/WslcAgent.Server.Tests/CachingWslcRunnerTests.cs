@@ -37,6 +37,18 @@ public sealed class CachingWslcRunnerTests
     }
 
     [Fact]
+    public async Task Stats_with_a_row_cut_short_are_not_kept()
+    {
+        var runner = new FakeWslcRunner().Answer(Stats, "{\"ID\":\"a\"}\n{\"ID\":\"b");
+        var cache = Cache(runner);
+
+        await Run(cache, Stats);
+        await Run(cache, Stats);
+
+        Assert.Equal(2, runner.Calls.Count);
+    }
+
+    [Fact]
     public async Task One_containers_stats_and_other_reads_always_run()
     {
         var runner = new FakeWslcRunner().Answer("container stats web --format json", "{}").Answer("container inspect web --format json", "[]");

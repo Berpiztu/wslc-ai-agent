@@ -172,6 +172,9 @@ public static partial class ComposeReader
 
         private string _project = "";
 
+        /// <summary>The nodes being read, from the root down to this one, each by its identity: one met again inside itself has no end.</summary>
+        private readonly HashSet<YamlNode> _open = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>The services taken because they were asked for by name, or one of those depends on them; null when none was named, and the profiles decide.</summary>
         private HashSet<string>? _asked;
         private Dictionary<string, object?> _networks = new();
@@ -1397,6 +1400,27 @@ public static partial class ComposeReader
         /// </summary>
         private object? Value(YamlNode node, string path)
         {
+            Enter(node);
+            var value = ValueOf(node, path);
+            _open.Remove(node);
+            return value;
+        }
+
+        /// <summary>
+        /// Refuses a node that is inside itself (an anchor whose value names
+        /// it): reading it would exhaust the stack, which ends the agent
+        /// and cannot be caught. The YAML library loads such a file.
+        /// </summary>
+        private void Enter(YamlNode node)
+        {
+            if (!_open.Add(node))
+            {
+                throw new ArgumentException($"The file is not valid YAML: the value that begins at line {node.Start.Line} contains itself.");
+            }
+        }
+
+        private object? ValueOf(YamlNode node, string path)
+        {
             if (node is YamlScalarNode scalar)
             {
                 var isNull = scalar.Style == ScalarStyle.Plain && (scalar.Value is null || scalar.Value is "" or "~" or "null" or "Null" or "NULL");
@@ -1463,6 +1487,7 @@ public static partial class ComposeReader
         /// </summary>
         private void Pour(YamlMappingNode merged, string path, Dictionary<string, object?> values)
         {
+            Enter(merged);
             var poured = new List<YamlNode>();
             foreach (var child in merged.Children)
             {
@@ -1487,6 +1512,8 @@ public static partial class ComposeReader
             {
                 Pour(deeper, path, values);
             }
+
+            _open.Remove(merged);
         }
 
         private string Interpolate(string text) => text.Contains('$') ? Variable().Replace(text, Resolve) : text;

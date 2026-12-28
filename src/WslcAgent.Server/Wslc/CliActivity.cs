@@ -72,8 +72,10 @@ public sealed class CliActivity(ILogger<CliActivity> logger) : ICliActivity
         // a user looks for what went wrong, and at Warning it found nothing.
         // A container that was not there is not something that went wrong
         // ("not_found"): it stays in the record, out of that filter.
-        var level = status is "success" or "cancelled" or "not_found" ? LogLevel.Information : LogLevel.Error;
-        var kept = KeepsOutput(trace, status) ? ShownValues.Output(stdout) : "";
+        // A list cut short is a warning, though wslc says it went well.
+        var cut = status == "success" && IsCutList(trace, stdout);
+        var level = cut ? LogLevel.Warning : status is "success" or "cancelled" or "not_found" ? LogLevel.Information : LogLevel.Error;
+        var kept = cut || KeepsOutput(trace, status) ? ShownValues.Output(stdout) : "";
         logger.Log(level, "{Program} {Args}\n{Outcome}", trace.Program, string.Join(' ', trace.Args), CliTraceBlock.Write(id, status, exitCode, duration, kept, ShownValues.Output(stderr), Named(trace)));
     }
 
@@ -86,6 +88,13 @@ public sealed class CliActivity(ILogger<CliActivity> logger) : ICliActivity
     /// </summary>
     private static bool KeepsOutput(CliTraceEntry trace, string status) =>
         status != "success" || trace.Program != "wslc" || !CliTraceDescription.IsListRead(trace.Args);
+
+    /// <summary>
+    /// Whether a list asked for as JSON does not parse: <c>wslc</c> has ended
+    /// well with a row cut short, and where it was cut is only known from here.
+    /// </summary>
+    private static bool IsCutList(CliTraceEntry trace, string stdout) =>
+        trace.Program == "wslc" && trace.Args.Contains("json") && CliTraceDescription.IsListRead(trace.Args) && !WslcJson.IsWhole(stdout);
 
     /// <summary>The title a scope gave the command, which its arguments alone would not give back when the log is read; null for the rest.</summary>
     private static string? Named(CliTraceEntry trace) =>

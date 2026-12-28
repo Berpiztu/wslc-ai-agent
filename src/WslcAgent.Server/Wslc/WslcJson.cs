@@ -23,6 +23,20 @@ public static class WslcJson
             : ParseDocument(text);
     }
 
+    /// <summary>Whether every row of it parses: <c>wslc</c> has ended well with a row cut short.</summary>
+    public static bool IsWhole(string stdout)
+    {
+        try
+        {
+            ParseRows(stdout);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>One value: an array gives its items, anything else is the single row.</summary>
     private static List<JsonElement> ParseDocument(string text)
     {
