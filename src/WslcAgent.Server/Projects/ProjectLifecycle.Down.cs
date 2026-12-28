@@ -51,10 +51,10 @@ public sealed partial class ProjectLifecycle
         // The networks go once no service is left on them, stopped or not: one that is started again needs its own.
         var networkNames = only.Count > 0 && left.Any(member => member.OneOff.Length == 0) ? []
             : await ThereAsync(plan?.Networks.Where(network => !network.External).Select(network => network.Name),
-                async () => (await networks.ListAsync(cancellationToken)).Networks.Select(network => network.Name));
+                () => networks.NamesAsync(cancellationToken));
         var volumeNames = !request.Volumes ? []
             : await ThereAsync(plan?.Volumes.Where(volume => !volume.External && !UsedByOthers(plan, volume.Name, only)).Select(volume => volume.Name),
-                async () => (await volumes.ListAsync(cancellationToken)).Volumes.Select(volume => volume.Name));
+                () => volumes.NamesAsync(cancellationToken));
         if (request.DryRun)
         {
             return new ProjectResult(name,
@@ -142,7 +142,7 @@ public sealed partial class ProjectLifecycle
         only.Count > 0 && plan?.Services.Any(service => !only.Contains(service.Name) && service.Launch.Volumes.Any(mount => mount.Split(':')[0] == volume)) == true;
 
     /// <summary>Those that are on the machine: a down of some services, or one that left something, may have taken the others before.</summary>
-    private static async Task<List<string>> ThereAsync(IEnumerable<string>? names, Func<Task<IEnumerable<string>>> list)
+    private static async Task<List<string>> ThereAsync(IEnumerable<string>? names, Func<Task<HashSet<string>>> list)
     {
         var asked = names?.ToList() ?? [];
         if (asked.Count == 0)
@@ -150,7 +150,7 @@ public sealed partial class ProjectLifecycle
             return asked;
         }
 
-        var there = (await list()).ToHashSet(StringComparer.Ordinal);
+        var there = await list();
         return [.. asked.Where(there.Contains)];
     }
 

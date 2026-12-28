@@ -112,9 +112,7 @@ public sealed partial class ProjectService(INetworkService? networks = null, IVo
 
         try
         {
-            return new Machine(
-                (await networks.ListAsync(cancellationToken)).Networks.Select(network => network.Name).ToHashSet(StringComparer.Ordinal),
-                (await volumes.ListAsync(cancellationToken)).Volumes.Select(volume => volume.Name).ToHashSet(StringComparer.Ordinal));
+            return new Machine(await networks.NamesAsync(cancellationToken), await volumes.NamesAsync(cancellationToken));
         }
         catch (Exception ex) when (ex is WslcException or WslcNotFoundException or TimeoutException)
         {

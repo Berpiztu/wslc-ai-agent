@@ -28,6 +28,12 @@ public sealed class VolumeService(IWslcRunner wslc, ContainerUsageScanner usage,
         return new VolumeListResponse(volumes, volumes.Count, totals.DiskReadBytes, totals.DiskWriteBytes);
     }
 
+    public async Task<HashSet<string>> NamesAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await wslc.RunAsync(["volume", "list", "--format", "json"], cancellationToken: cancellationToken);
+        return WslcJson.ParseRows(result.Stdout).Select(row => row.GetString("Name").Trim()).ToHashSet(StringComparer.Ordinal);
+    }
+
     public Task CreateAsync(CreateVolumeRequest request, CancellationToken cancellationToken = default) =>
         wslc.RunAsync(CreateArgs(request), cancellationToken: cancellationToken);
 

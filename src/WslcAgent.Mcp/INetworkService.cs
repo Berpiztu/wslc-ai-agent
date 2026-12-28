@@ -8,6 +8,9 @@ public interface INetworkService
     /// <summary>Networks on the selected session, with subnet, gateway and usage.</summary>
     Task<NetworkListResponse> ListAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Their names alone: one command, where the list asks for each one's subnet and for what every container uses.</summary>
+    Task<HashSet<string>> NamesAsync(CancellationToken cancellationToken = default);
+
     /// <summary><c>wslc network create</c> with the request's driver, IPAM values, labels and options.</summary>
     Task CreateAsync(CreateNetworkRequest request, CancellationToken cancellationToken = default);
 

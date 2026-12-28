@@ -1028,9 +1028,7 @@ public sealed class ProjectRunner(
             }
         }
 
-        var networkNames = (await networks.ListAsync(cancellationToken)).Networks.Select(network => network.Name).ToHashSet(StringComparer.Ordinal);
-        var volumeNames = (await volumes.ListAsync(cancellationToken)).Volumes.Select(volume => volume.Name).ToHashSet(StringComparer.Ordinal);
-        return new State(existing, replicas, networkNames, volumeNames);
+        return new State(existing, replicas, await networks.NamesAsync(cancellationToken), await volumes.NamesAsync(cancellationToken));
     }
 
     private sealed record Existing(string Id, string Name, string Service, string Config, bool Running, int Number);
