@@ -17,6 +17,7 @@ public sealed partial class ProjectStore(IOptions<WslcOptions> options)
     private const string FileName = "compose.yaml";
     private const string AboutName = "project.json";
     private const string LastJobName = "last-job.json";
+    private const string TakenAwayName = "taken-away.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <summary>Keeps the file a project was brought up from, over the one kept before.</summary>
@@ -117,6 +118,51 @@ public sealed partial class ProjectStore(IOptions<WslcOptions> options)
         }
 
         return ids;
+    }
+
+    /// <summary>The project goes on without these services, taken down by name: it is no longer kept with them, and an up of them adds them again.</summary>
+    public void LetGo(string name, IReadOnlyCollection<string> services)
+    {
+        var path = Path.Combine(Folder(name), AboutName);
+        if (services.Count > 0 && File.Exists(path) && JsonSerializer.Deserialize<About>(File.ReadAllText(path), Json) is { } kept)
+        {
+            File.WriteAllText(path, JsonSerializer.Serialize(kept with { Services = [.. (kept.Services ?? []).Where(service => !services.Contains(service))] }, Json));
+        }
+    }
+
+    /// <summary>The services of a project whose container was removed because it was asked for, each with that container's id: kept, so an agent that starts again does not take them for lost.</summary>
+    public void KeepTakenAway(string name, IReadOnlyDictionary<string, string> services)
+    {
+        var folder = Folder(name);
+        if (Directory.Exists(folder))
+        {
+            File.WriteAllText(Path.Combine(folder, TakenAwayName), JsonSerializer.Serialize(services, Json));
+        }
+    }
+
+    /// <summary>What <see cref="KeepTakenAway"/> kept, of every project.</summary>
+    public Dictionary<(string Project, string Service), string> TakenAway()
+    {
+        var all = new Dictionary<(string Project, string Service), string>();
+        var folder = Path.Combine(options.Value.DataDirectory, "projects");
+        foreach (var project in Directory.Exists(folder) ? Directory.EnumerateDirectories(folder) : [])
+        {
+            try
+            {
+                var path = Path.Combine(project, TakenAwayName);
+                var kept = File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), Json) : null;
+                foreach (var (service, id) in kept ?? [])
+                {
+                    all[(Path.GetFileName(project), service)] = id;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // One project's file that cannot be read says nothing of the others.
+            }
+        }
+
+        return all;
     }
 
     /// <summary>Lets go of the file kept for a project that is no more.</summary>

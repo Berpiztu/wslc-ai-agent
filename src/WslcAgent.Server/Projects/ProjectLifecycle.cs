@@ -16,7 +16,7 @@ namespace WslcAgent.Server.Projects;
 /// exception is what depends on it: a service is not started when one it
 /// depends on did not start.
 /// </summary>
-public sealed class ProjectLifecycle(
+public sealed partial class ProjectLifecycle(
     ProjectDependencies dependencies,
     IContainerService containers,
     INetworkService networks,
@@ -196,93 +196,6 @@ public sealed class ProjectLifecycle(
 
         events.Publish(new ChangeNotice([ChangeNotice.Container]));
         return failed;
-    }
-
-    /// <summary>
-    /// Removes the project: its containers, then its networks, then, when
-    /// <paramref name="request"/> says so and never otherwise, its
-    /// volumes; and the file kept for it once nothing of it failed to go.
-    /// Asked to stop them, each container is stopped first, the dependents
-    /// before what they depend on, and not killed.
-    /// Networks and volumes external to the project are not its own, and stay.
-    /// </summary>
-    public async Task<ProjectResult> DownAsync(string name, ProjectDownRequest request, CancellationToken cancellationToken = default)
-    {
-        var plan = await dependencies.PlanAsync(name, cancellationToken);
-        var only = (request.Services ?? []).ToHashSet(StringComparer.Ordinal);
-        var members = (await MembersAsync(name, plan, cancellationToken, oneOffs: true)).Where(member => only.Count == 0 || only.Contains(member.Service)).ToList();
-        if (only.FirstOrDefault(service => plan?.Services.All(other => other.Name != service) != false && members.All(member => member.Service != service)) is { } unknown)
-        {
-            throw new ArgumentException($"Project {name} has no service '{unknown}'.");
-        }
-
-        members.Reverse();
-
-        var done = new List<string>();
-        var failed = new List<string>();
-        foreach (var member in members)
-        {
-            await TryAsync(member.Name, done, failed, async () =>
-            {
-                if (request.Stop && member.IsRunning)
-                {
-                    await containers.StopAsync(member.Id, cancellationToken, request.Timeout);
-                }
-
-                await containers.RemoveAsync(member.Id, force: true, cancellationToken);
-            });
-        }
-
-        var notes = await RemoveImagesAsync(name, plan, request, only, done, cancellationToken);
-        if (only.Count > 0)
-        {
-            return Result(name, "down", done, failed, notes);
-        }
-
-        foreach (var network in plan?.Networks.Where(network => !network.External) ?? [])
-        {
-            await TryAsync($"network {network.Name}", done, failed, () => networks.RemoveAsync(network.Name, cancellationToken));
-        }
-
-        foreach (var volume in request.Volumes ? plan?.Volumes.Where(volume => !volume.External) ?? [] : [])
-        {
-            await TryAsync($"volume {volume.Name}", done, failed, () => volumes.RemoveAsync(volume.Name, cancellationToken));
-        }
-
-        if (failed.Count == 0)
-        {
-            store.Forget(name);
-        }
-
-        return Result(name, "down", done, failed, notes);
-    }
-
-    /// <summary>The images of the services, as <c>down --rmi</c> asks: one that something else uses stays, and is said, which fails nothing.</summary>
-    private async Task<List<string>> RemoveImagesAsync(string name, ComposePlan? plan, ProjectDownRequest request, HashSet<string> only, List<string> done, CancellationToken cancellationToken)
-    {
-        if (request.Images is not ("" or "local" or "all"))
-        {
-            throw new ArgumentException($"images is 'local' or 'all', not '{request.Images}'.");
-        }
-
-        var notes = new List<string>();
-        var services = request.Images.Length == 0 ? [] : plan?.Services.Where(service => only.Count == 0 || only.Contains(service.Name)) ?? [];
-        foreach (var image in services
-            .Where(service => request.Images == "all" || (service.Build is not null && service.Launch.Image == $"{name}-{service.Name}"))
-            .Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal).ToList())
-        {
-            try
-            {
-                await images.RemoveAsync(image, force: false, cancellationToken);
-                done.Add($"image {image}");
-            }
-            catch (WslcException ex)
-            {
-                notes.Add($"Image {image} was not removed: {ex.Message}");
-            }
-        }
-
-        return notes;
     }
 
     /// <summary>What the verb went through on; what it did not is the verb's failure, after every client was told to look again.</summary>

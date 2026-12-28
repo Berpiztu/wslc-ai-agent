@@ -338,9 +338,12 @@ public sealed record ProjectLogLine(string Container, string Service, string Tim
 /// <param name="Volumes">Remove the project's volumes too, and what they hold. Never assumed: the user is asked first.</param>
 /// <param name="Stop">Stop each container before it is removed, so what it runs ends as it should, and not killed (what is done when it is not said).</param>
 /// <param name="Timeout">With <paramref name="Stop"/>, the seconds each is given before it is killed; null for its own.</param>
-/// <param name="Services">Only the containers of these services, and nothing else of the project; none, all of it.</param>
+/// <param name="Services">Only these services and the ones that depend on them; none, the whole project.</param>
 /// <param name="Images">The images of its services removed too: <c>local</c>, the ones built here with no name of their own, or <c>all</c>.</param>
-public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null, IReadOnlyList<string>? Services = null, string Images = "");
+/// <param name="RemoveOrphans">The containers a <c>run</c> made and those of services the file no longer has: true, they go; false, they stay. Null, they go with a whole project and stay with <paramref name="Services"/>.</param>
+/// <param name="DryRun">Nothing is removed: the answer's <c>done</c> is what would be.</param>
+public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null, IReadOnlyList<string>? Services = null, string Images = "",
+    bool? RemoveOrphans = null, bool DryRun = false);
 
 /// <summary>Body of <c>POST /api/v1/projects/run</c>: a container made from a service for one task, beside the project's own (<c>wslc-compose run</c>). Made, not started.</summary>
 /// <param name="File">The file, as for a plan.</param>

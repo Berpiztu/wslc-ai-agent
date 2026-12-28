@@ -33,9 +33,17 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
     /// <summary>The kept file read, by project and the moment it was kept: its services' container names and what each depends on; read again only when it changes.</summary>
     private readonly Dictionary<string, (DateTimeOffset SavedAt, ComposePlan? Plan)> _plans = new(StringComparer.Ordinal);
 
+    /// <summary>The containers of projects as last listed, by id: whose service one is, once it is asked to go.</summary>
+    private Dictionary<string, (string Name, string Project, string Service)> _members = new(StringComparer.Ordinal);
+
+    /// <summary>The services whose container the agent itself took away, asked to, with that container's id: missing, and nothing to answer.</summary>
+    private readonly Dictionary<(string Project, string Service), string> _takenAway = store.TakenAway();
+
     /// <summary>
     /// A gap opened, or changed, while no save of the project ran: the project
-    /// was changed around the agent. Raised once per change, never per reading
+    /// was changed around the agent. Not for a container the agent was asked
+    /// to remove (<see cref="TakenAway"/>): whoever asked knows, and the rest
+    /// of the project, its database included, was started again for it. Raised once per change, never per reading
     /// (<see cref="ProjectGapResponse"/> answers it).
     /// </summary>
     public event Action<ProjectGap>? Opened;
@@ -79,6 +87,75 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
         lock (_gate)
         {
             return _ended;
+        }
+    }
+
+    /// <summary>The agent is about to remove this container, by its name or id, because it was asked to: what its project lacks then was not taken away around it.</summary>
+    public void TakenAway(string container)
+    {
+        lock (_gate)
+        {
+            if (Listed(container) is { } listed)
+            {
+                _takenAway[(listed.Project, listed.Service)] = listed.Id;
+                KeepTakenAway(listed.Project);
+            }
+        }
+    }
+
+    /// <summary>It could not be removed: taken away later by something else, it counts as any other.</summary>
+    public void NotTakenAway(string container)
+    {
+        lock (_gate)
+        {
+            if (Listed(container) is { } listed && _takenAway.Remove((listed.Project, listed.Service)))
+            {
+                KeepTakenAway(listed.Project);
+            }
+        }
+    }
+
+    private (string Id, string Project, string Service)? Listed(string container)
+    {
+        foreach (var (id, member) in _members)
+        {
+            if (string.Equals(member.Name, container, StringComparison.OrdinalIgnoreCase) || Same(id, container))
+            {
+                return (id, member.Project, member.Service);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The containers of projects there are now; a service with another container than the one taken away is whole again.</summary>
+    private void Remember(IReadOnlyList<ContainerSummary> containers)
+    {
+        lock (_gate)
+        {
+            _members = containers.Where(row => row.Project.Length > 0 && row.Service.Length > 0 && row.Id.Length > 0)
+                .DistinctBy(row => row.Id).ToDictionary(row => row.Id, row => (row.Name, row.Project, row.Service), StringComparer.Ordinal);
+            foreach (var (id, member) in _members)
+            {
+                if (_takenAway.TryGetValue((member.Project, member.Service), out var gone) && gone != id)
+                {
+                    _takenAway.Remove((member.Project, member.Service));
+                    KeepTakenAway(member.Project);
+                }
+            }
+        }
+    }
+
+    /// <summary>Written down, so it outlives the agent. Not written, it only counts until the agent stops.</summary>
+    private void KeepTakenAway(string project)
+    {
+        try
+        {
+            store.KeepTakenAway(project, _takenAway.Where(taken => taken.Key.Project == project).ToDictionary(taken => taken.Key.Service, taken => taken.Value, StringComparer.Ordinal));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            logger.LogWarning("project {Project}: what was removed of it could not be written down: {Message}", project, ex.Message);
         }
     }
 
@@ -135,7 +212,10 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
             return containers;
         }
 
-        var projects = containers.Select(row => row.Project).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
+        Remember(containers);
+
+        // One of which only a run's containers are left is not incomplete: it was taken down.
+        var projects = containers.Where(row => row.OneOff.Length == 0).Select(row => row.Project).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
         var gaps = new Dictionary<string, ProjectGap>(StringComparer.Ordinal);
         foreach (var project in projects.Where(project => !Changing(project, reading)))
         {
@@ -250,7 +330,10 @@ public sealed class ProjectGaps(ProjectStore store, ProjectDependencies dependen
                 if (_gaps.GetValueOrDefault(project) is not { } before || before.Text != gap.Text)
                 {
                     logger.LogWarning("project {Project} is incomplete: {Gap}", project, gap.Text);
-                    opened.Add(gap);
+                    if (gap.Missing.Any(service => !_takenAway.ContainsKey((project, service))))
+                    {
+                        opened.Add(gap);
+                    }
                 }
 
                 _gaps[project] = gap;

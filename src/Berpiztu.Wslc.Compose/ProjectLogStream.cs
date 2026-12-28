@@ -49,8 +49,9 @@ internal sealed class ProjectLogStream(WslcAgentApi api, string project, IReadOn
             return false;
         }
 
-        var from = _last.Length > 0 ? _last : since;
-        var logs = await api.GetProjectLogsAsync(project, from.Length > 0 ? 0 : tail, from, services, cancellationToken);
+        // Kept though nothing was written yet: the next reading starts from there too.
+        _last = _last.Length > 0 ? _last : since;
+        var logs = await api.GetProjectLogsAsync(project, _last.Length > 0 ? 0 : tail, _last, services, cancellationToken);
         foreach (var line in logs.Lines)
         {
             if (shown?.Invoke(line) != false)

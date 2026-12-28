@@ -131,6 +131,8 @@ internal static class HelpText
           -v, --volumes                Remove the project's volumes too, and what they hold.
               --rmi local|all          Remove the images of its services too: the ones built here with no name of
                                        their own, or all of them.
+              --remove-orphans         Remove the containers a run made too, and those of services the file no
+                                       longer has.
 
         Of 'down', 'stop' and 'restart':
           -t, --timeout SECONDS        What each container is given to stop before it is killed. Without it: its own.

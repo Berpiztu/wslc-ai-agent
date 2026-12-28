@@ -51,6 +51,29 @@ public sealed class ExecAttachTests(WebApplicationFactory<Program> factory) : IC
         Assert.Equal(["exec", "--detach", "web", "ls"], AttachedCommands.ExecArgs("web", new AttachedStart(["ls"], Detach: true), terminal: false));
     }
 
+    /// <summary><c>wslc container export</c> refuses a container that runs, which Docker exports as any other.</summary>
+    [Fact]
+    public async Task A_running_container_is_exported_from_the_session()
+    {
+        byte[] packed = [0, 13, 10, 255, 26];
+        IReadOnlyList<string> asked = [];
+        var runner = new FakeWslcRunner
+        {
+            Attached = (args, _) =>
+            {
+                asked = args;
+                return new Session(packed, [], exitCode: 0);
+            },
+        }.Answer("container inspect web --format json", FakeWslcRunner.Fixture("container-inspect.json"));
+        using var agent = factory.Agent(runner);
+        using var client = agent.CreateClient();
+
+        Assert.Equal(packed, await client.GetByteArrayAsync("api/v1/containers/web/export"));
+        Assert.Equal(["system", "session", "run", "sh", "-c"], asked.Take(5));
+        Assert.Contains("grep -ls 5b5598e8c4fd ", asked[5]);
+        Assert.DoesNotContain(runner.Calls, call => call is ["container", "export", ..]);
+    }
+
     /// <summary>A command over pipes that ends once it has been given all it had to read.</summary>
     private sealed class Session(byte[] output, byte[] error, int exitCode) : IWslcSession
     {

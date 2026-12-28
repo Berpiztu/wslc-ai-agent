@@ -31,14 +31,50 @@ public sealed class ContainerArchives(IWslcRunner wslc, IOptions<WslcOptions> op
         });
     }
 
-    /// <summary>The container's whole filesystem.</summary>
+    /// <summary>
+    /// The container's whole filesystem, without what is mounted in it.
+    /// <c>wslc</c> exports only one that is stopped: of one that runs, it is
+    /// packed from the session, through any of its processes.
+    /// </summary>
     public Task<Stream> ExportAsync(string container, CancellationToken cancellationToken) =>
         StagedAsync(async folder =>
         {
             var archive = Path.Combine(folder, "export.tar");
-            await wslc.RunAsync(["container", "export", "--output", archive, WslcArgs.Require(container, "container")], CopyTime, cancellationToken);
+            var id = WslcArgs.Require(container, "container");
+            var inspected = ContainerInspection.Parse(await wslc.RunAsync(["container", "inspect", id, "--format", "json"], cancellationToken: cancellationToken));
+            if (inspected.IsRunning)
+            {
+                await PackRunningAsync(inspected.Id, archive, cancellationToken);
+            }
+            else
+            {
+                await wslc.RunAsync(["container", "export", "--output", archive, id], CopyTime, cancellationToken);
+            }
+
             return archive;
         });
+
+    private async Task PackRunningAsync(string id, string archive, CancellationToken cancellationToken)
+    {
+        // A process says its container in its control group, and has its filesystem under /proc.
+        var script = $"p=$(grep -ls {id} /proc/[0-9]*/cgroup | cut -d/ -f3 | head -1); [ -n \"$p\" ] && exec tar -C /proc/$p/root --one-file-system -cf - .";
+        using var session = wslc.StartAttached(["system", "session", "run", "sh", "-c", script], terminal: false);
+        using var stop = cancellationToken.Register(session.Kill);
+        session.RawInput.Dispose();
+        var errors = session.RawError is { } raw ? new StreamReader(raw).ReadToEndAsync(cancellationToken) : Task.FromResult("");
+        await using (var file = File.Create(archive))
+        {
+            await session.RawOutput.CopyToAsync(file, cancellationToken);
+        }
+
+        await session.WaitForExitAsync(cancellationToken);
+
+        // 1 is a file that changed while it was read, which a container that runs has.
+        if (session.ExitCode > 1 || new FileInfo(archive).Length == 0)
+        {
+            throw new InvalidOperationException($"The filesystem of the container could not be packed: {(await errors).Trim()}");
+        }
+    }
 
     /// <summary>
     /// An archive into a container. With a <paramref name="name"/>, the one
