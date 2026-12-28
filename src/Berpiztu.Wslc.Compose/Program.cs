@@ -33,8 +33,8 @@ internal static class Program
         {
             var arguments = Arguments.Parse(args);
             Terminal.Setup(arguments.Ansi);
-            // -v before any command is Compose's short way of asking for the version; after down it is the volumes.
-            if (arguments.Has(Arguments.VersionFlag) || (arguments.Command.Length == 0 && arguments.Has(Arguments.Volumes)))
+            // Before a command, -v changes nothing of it, as under Compose.
+            if (arguments.Command.Length == 0 && arguments.Has(Arguments.VersionFlag))
             {
                 Terminal.Line($"wslc-compose {Version}");
                 return Ok;

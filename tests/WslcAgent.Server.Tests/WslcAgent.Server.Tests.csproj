@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\WslcAgent.Server\WslcAgent.Server.csproj" />
+    <ProjectReference Include="..\..\src\Berpiztu.Wslc.Compose\Berpiztu.Wslc.Compose.csproj" />
   </ItemGroup>
 
   <ItemGroup>
