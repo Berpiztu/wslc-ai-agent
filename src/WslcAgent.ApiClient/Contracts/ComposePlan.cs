@@ -36,6 +36,7 @@ namespace WslcAgent.ApiClient.Contracts;
 /// (<see cref="StoredProject.ClientFile"/>), so the project says where its
 /// file is when it is opened again.
 /// </param>
+/// <param name="NoDependencies">Of the services named, those alone, without the ones they depend on (<c>up --no-deps</c>). It says nothing with none named.</param>
 public sealed record ComposePlanRequest(
     string Path = "",
     string Yaml = "",
@@ -46,7 +47,8 @@ public sealed record ComposePlanRequest(
     IReadOnlyList<string>? Services = null,
     IReadOnlyDictionary<string, string>? Contexts = null,
     string ClientFolder = "",
-    string ClientFile = "");
+    string ClientFile = "",
+    bool NoDependencies = false);
 
 /// <summary>
 /// Body of <c>POST /api/v1/projects/contexts</c>: a build context as the
@@ -192,7 +194,10 @@ public sealed record ComposeVariable(string Name, string Value, bool Set);
 /// (<see cref="BuildMissing"/>, a command line's <c>up</c>), or none
 /// (<see cref="BuildNone"/>), and then one that is not there refuses the save.
 /// </param>
-public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = false, bool RemoveOrphans = false, bool AddServices = false, bool ReplaceFile = false, string Build = ProjectUpRequest.BuildAll)
+/// <param name="ForceRecreate">Recreate the containers of the services named, or of all of them, though nothing of them changed; one they depend on only when it did.</param>
+/// <param name="Timeout">The seconds a container that is recreated is given to stop before it is killed; null for its own.</param>
+public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = false, bool RemoveOrphans = false, bool AddServices = false, bool ReplaceFile = false, string Build = ProjectUpRequest.BuildAll,
+    bool ForceRecreate = false, int? Timeout = null)
 {
     public const string BuildAll = "";
     public const string BuildMissing = "missing";
@@ -206,7 +211,8 @@ public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = fals
 /// <param name="File">The file, as for a plan.</param>
 /// <param name="NoCache">Build every layer again, taking nothing an earlier build left.</param>
 /// <param name="Pull">Ask the registry for the base images again, instead of taking the ones on the machine.</param>
-public sealed record ProjectBuildRequest(ComposePlanRequest File, bool NoCache = false, bool Pull = false);
+/// <param name="Args">Build arguments, <c>KEY=value</c> each, over the ones the file gives.</param>
+public sealed record ProjectBuildRequest(ComposePlanRequest File, bool NoCache = false, bool Pull = false, IReadOnlyList<string>? Args = null);
 
 /// <summary>
 /// What saving a Compose file would do, with nothing done: what the question
@@ -303,7 +309,9 @@ public sealed record ProjectLogLine(string Container, string Service, string Tim
 
 /// <summary>Body of <c>POST /api/v1/projects/{name}/down</c>.</summary>
 /// <param name="Volumes">Remove the project's volumes too, and what they hold. Never assumed: the user is asked first.</param>
-public sealed record ProjectDownRequest(bool Volumes = false);
+/// <param name="Stop">Stop each container before it is removed, so what it runs ends as it should, and not killed (what is done when it is not said).</param>
+/// <param name="Timeout">With <paramref name="Stop"/>, the seconds each is given before it is killed; null for its own.</param>
+public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null);
 
 /// <summary>Answer of a verb on a whole project (<c>start</c>, <c>stop</c>, <c>restart</c>, <c>down</c>).</summary>
 /// <param name="Done">What the verb went through on: containers by name, and for a down <c>network NAME</c> and <c>volume NAME</c>.</param>

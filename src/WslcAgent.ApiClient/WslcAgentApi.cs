@@ -755,11 +755,15 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
     public Task StartContainerAsync(string container, CancellationToken cancellationToken = default) =>
         PostAsync($"api/v1/containers/{Escape(container)}/start", cancellationToken);
 
-    public Task StopContainerAsync(string container, CancellationToken cancellationToken = default) =>
-        PostAsync($"api/v1/containers/{Escape(container)}/stop", cancellationToken);
+    /// <param name="timeout">The seconds it is given to stop before it is killed; null for its own.</param>
+    public Task StopContainerAsync(string container, CancellationToken cancellationToken = default, int? timeout = null) =>
+        PostAsync($"api/v1/containers/{Escape(container)}/stop{Within(timeout)}", cancellationToken);
 
-    public Task RestartContainerAsync(string container, CancellationToken cancellationToken = default) =>
-        PostAsync($"api/v1/containers/{Escape(container)}/restart", cancellationToken);
+    /// <param name="timeout">The seconds it is given to stop before it is killed; null for its own.</param>
+    public Task RestartContainerAsync(string container, CancellationToken cancellationToken = default, int? timeout = null) =>
+        PostAsync($"api/v1/containers/{Escape(container)}/restart{Within(timeout)}", cancellationToken);
+
+    private static string Within(int? timeout) => timeout is { } seconds ? $"?timeout={seconds}" : "";
 
     /// <summary>Lets go of why the container did not start: it stops being said on it, and on its project, for every client.</summary>
     public Task ForgetContainerStartErrorAsync(string container, CancellationToken cancellationToken = default) =>
@@ -907,8 +911,8 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
         GetAsync<IReadOnlyList<ProjectMember>>($"api/v1/projects/{Escape(name)}/containers", cancellationToken);
 
     /// <summary><c>start</c>, <c>stop</c> or <c>restart</c> on every container of a project, in the order its services start in.</summary>
-    public Task<ProjectResult> ProjectVerbAsync(string name, string verb, CancellationToken cancellationToken = default) =>
-        ReadAsync<ProjectResult>(HttpMethod.Post, $"api/v1/projects/{Escape(name)}/{Escape(verb)}", cancellationToken);
+    public Task<ProjectResult> ProjectVerbAsync(string name, string verb, CancellationToken cancellationToken = default, int? timeout = null) =>
+        ReadAsync<ProjectResult>(HttpMethod.Post, $"api/v1/projects/{Escape(name)}/{Escape(verb)}{Within(timeout)}", cancellationToken);
 
     /// <summary>
     /// A project's logs as one, each line said by its container, in the
@@ -922,7 +926,10 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
 
     /// <summary>Removes a project's containers and networks, and its volumes only when <paramref name="volumes"/> says so.</summary>
     public Task<ProjectResult> DownProjectAsync(string name, bool volumes, CancellationToken cancellationToken = default) =>
-        PostJsonAsync<ProjectDownRequest, ProjectResult>($"api/v1/projects/{Escape(name)}/down", new ProjectDownRequest(volumes), cancellationToken);
+        DownProjectAsync(name, new ProjectDownRequest(volumes), cancellationToken);
+
+    public Task<ProjectResult> DownProjectAsync(string name, ProjectDownRequest request, CancellationToken cancellationToken = default) =>
+        PostJsonAsync<ProjectDownRequest, ProjectResult>($"api/v1/projects/{Escape(name)}/down", request, cancellationToken);
 
     /// <summary>
     /// Windows' Open dialog, put on the agent's desktop: for a caller at the

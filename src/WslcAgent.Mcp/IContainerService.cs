@@ -11,11 +11,11 @@ public interface IContainerService
     /// <summary><c>wslc container start</c>. <paramref name="container"/> is a name or id.</summary>
     Task StartAsync(string container, CancellationToken cancellationToken = default);
 
-    /// <summary><c>wslc container stop</c>.</summary>
-    Task StopAsync(string container, CancellationToken cancellationToken = default);
+    /// <summary><c>wslc container stop [-t SECONDS]</c>; <paramref name="timeout"/> is what it is given before it is killed, null for its own.</summary>
+    Task StopAsync(string container, CancellationToken cancellationToken = default, int? timeout = null);
 
-    /// <summary><c>wslc container restart</c>.</summary>
-    Task RestartAsync(string container, CancellationToken cancellationToken = default);
+    /// <summary><c>wslc container restart [-t SECONDS]</c>; <paramref name="timeout"/> as for a stop.</summary>
+    Task RestartAsync(string container, CancellationToken cancellationToken = default, int? timeout = null);
 
     /// <summary><c>wslc container kill</c>: no grace period. Destructive for the process, not the container.</summary>
     Task KillAsync(string container, CancellationToken cancellationToken = default);
@@ -30,7 +30,8 @@ public interface IContainerService
     Task<ContainerCreated> RunAsync(ContainerLaunchRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Stops the container, rehearses the request under a throwaway name (a failure there starts the container again and changes nothing), then removes it and creates it again from the request; if that launch fails the previous container is restored. Destructive: callers confirm first.</summary>
-    Task<ContainerCreated> RecreateAsync(string container, ContainerLaunchRequest request, CancellationToken cancellationToken = default);
+    /// <param name="timeout">The seconds the container is given to stop before it is killed; null for its own.</param>
+    Task<ContainerCreated> RecreateAsync(string container, ContainerLaunchRequest request, CancellationToken cancellationToken = default, int? timeout = null);
 
     /// <summary>Header, mounts, the launch form the container was created with, its restart policy and the raw inspect JSON.</summary>
     Task<ContainerDetails> DetailsAsync(string container, CancellationToken cancellationToken = default);

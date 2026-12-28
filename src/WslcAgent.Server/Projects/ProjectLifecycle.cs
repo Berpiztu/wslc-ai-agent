@@ -125,7 +125,8 @@ public sealed class ProjectLifecycle(
         return new ProjectLogs(read);
     }
 
-    public async Task<ProjectResult> VerbAsync(string name, string verb, CancellationToken cancellationToken = default)
+    /// <param name="timeout">For a stop and a restart, the seconds each container is given to stop before it is killed; null for its own.</param>
+    public async Task<ProjectResult> VerbAsync(string name, string verb, CancellationToken cancellationToken = default, int? timeout = null)
     {
         var plan = await dependencies.PlanAsync(name, cancellationToken);
         var members = await MembersAsync(name, plan, cancellationToken);
@@ -152,9 +153,9 @@ public sealed class ProjectLifecycle(
             await TryAsync(member.Name, done, failed, () => verb switch
             {
                 Start => member.IsRunning || !Taken(plan, member.Service) ? Task.CompletedTask : containers.StartAsync(member.Id, cancellationToken),
-                Stop => member.IsRunning ? containers.StopAsync(member.Id, cancellationToken) : Task.CompletedTask,
+                Stop => member.IsRunning ? containers.StopAsync(member.Id, cancellationToken, timeout) : Task.CompletedTask,
                 // A restart is of what runs: a container left stopped was stopped for a reason, and stays so.
-                Restart => member.IsRunning ? containers.RestartAsync(member.Id, cancellationToken) : Task.CompletedTask,
+                Restart => member.IsRunning ? containers.RestartAsync(member.Id, cancellationToken, timeout) : Task.CompletedTask,
                 _ => throw new ArgumentException($"Not a project's verb: {verb}"),
             });
             if (failed.Count > failures)
@@ -198,11 +199,13 @@ public sealed class ProjectLifecycle(
 
     /// <summary>
     /// Removes the project: its containers, then its networks, then, when
-    /// <paramref name="removeVolumes"/> says so and never otherwise, its
+    /// <paramref name="request"/> says so and never otherwise, its
     /// volumes; and the file kept for it once nothing of it failed to go.
+    /// Asked to stop them, each container is stopped first, the dependents
+    /// before what they depend on, and not killed.
     /// Networks and volumes external to the project are not its own, and stay.
     /// </summary>
-    public async Task<ProjectResult> DownAsync(string name, bool removeVolumes, CancellationToken cancellationToken = default)
+    public async Task<ProjectResult> DownAsync(string name, ProjectDownRequest request, CancellationToken cancellationToken = default)
     {
         var plan = await dependencies.PlanAsync(name, cancellationToken);
         var members = await MembersAsync(name, plan, cancellationToken);
@@ -212,7 +215,15 @@ public sealed class ProjectLifecycle(
         var failed = new List<string>();
         foreach (var member in members)
         {
-            await TryAsync(member.Name, done, failed, () => containers.RemoveAsync(member.Id, force: true, cancellationToken));
+            await TryAsync(member.Name, done, failed, async () =>
+            {
+                if (request.Stop && member.IsRunning)
+                {
+                    await containers.StopAsync(member.Id, cancellationToken, request.Timeout);
+                }
+
+                await containers.RemoveAsync(member.Id, force: true, cancellationToken);
+            });
         }
 
         foreach (var network in plan?.Networks.Where(network => !network.External) ?? [])
@@ -220,7 +231,7 @@ public sealed class ProjectLifecycle(
             await TryAsync($"network {network.Name}", done, failed, () => networks.RemoveAsync(network.Name, cancellationToken));
         }
 
-        foreach (var volume in removeVolumes ? plan?.Volumes.Where(volume => !volume.External) ?? [] : [])
+        foreach (var volume in request.Volumes ? plan?.Volumes.Where(volume => !volume.External) ?? [] : [])
         {
             await TryAsync($"volume {volume.Name}", done, failed, () => volumes.RemoveAsync(volume.Name, cancellationToken));
         }

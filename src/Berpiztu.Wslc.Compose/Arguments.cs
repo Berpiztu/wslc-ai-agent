@@ -9,8 +9,10 @@ namespace Berpiztu.Wslc.Compose;
 /// <see cref="ComposeOptions"/>:
 /// it is done; it is taken and there is nothing to do, since what it asks
 /// for is what happens anyway; or it is not there yet, and then the command
-/// says so and goes on without it (<see cref="NotThereYet"/>), which a
-/// script survives and a refusal would not. An option that is no option of
+/// says so and does nothing (<see cref="NotThereYet"/>): going on without
+/// it, a script would reach its end having done something else than it
+/// asked for. Only the few that change nothing of what comes out are let go
+/// by, and said (<see cref="LetGo"/>). An option that is no option of
 /// Compose's, or not of this command, is refused, as Compose refuses it.
 /// How the line is read is <see cref="ArgumentReader"/>'s.
 /// </summary>
@@ -41,6 +43,11 @@ internal sealed class Arguments
     public const string Attach = "attach";
     public const string NoAttach = "no-attach";
     public const string AttachDependencies = "attach-dependencies";
+    public const string BuildArg = "build-arg";
+    public const string ForceRecreate = "force-recreate";
+    public const string NoDeps = "no-deps";
+    public const string Wait = "wait";
+    public const string WaitTimeout = "wait-timeout";
 
     public const string FileOption = "file";
     public const string ProjectOption = "project-name";
@@ -130,12 +137,21 @@ internal sealed class Arguments
     public bool Has(string option) => _switches.Contains(option);
 
     /// <summary>
-    /// The options given that this command does not do yet: Compose has
-    /// them, so they are no error, and the command says it goes on without
-    /// each one.
+    /// The options given that this command does not do yet, and that would
+    /// change what it does: it stops at them.
     /// </summary>
     public IReadOnlyList<string> NotThereYet =>
         ComposeOptions.Of(Command) is { } options ? [.. Given.Where(option => options.Later.Contains(option))] : [];
+
+    /// <summary>The options given that this command does not do and goes on without, since what comes out is the same.</summary>
+    public IReadOnlyList<string> LetGo =>
+        ComposeOptions.Of(Command) is { } options ? [.. Given.Where(option => options.LetGo.Contains(option))] : [];
+
+    /// <summary>The seconds an option was given; null when it was not.</summary>
+    public int? Seconds(string option) =>
+        One(option) is not { Length: > 0 } text ? null
+        : int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? seconds
+        : throw new UsageException($"--{option} is a number of seconds, not '{text}'.");
 
     public static Arguments Parse(IReadOnlyList<string> args) => new ArgumentReader(args).Read();
 
@@ -159,6 +175,17 @@ internal sealed class Arguments
             throw new UsageException($"Unknown command: {Command}");
         }
 
+        if (NotThereYet is { Count: > 0 } missing)
+        {
+            throw new UsageException($"wslc-compose {Command} has no {string.Join(", ", missing.Select(option => $"--{option}"))} yet. Nothing was done.");
+        }
+
+        if (Command is "ps" or "ls" && Format is not ("" or "table" or "json"))
+        {
+            throw new UsageException($"wslc-compose {Command} has --format table and json, and not '{Format}' yet. Nothing was done.");
+        }
+
+        _ = (Seconds(TimeoutOption), Seconds(WaitTimeout));
         if (_rest.Count > 0 && !OfServices.Contains(Command, StringComparer.Ordinal))
         {
             throw new UsageException($"'{Command}' is of the whole project: it takes no service's name ({string.Join(' ', _rest)}).");
@@ -175,13 +202,15 @@ internal sealed class Arguments
             NotTogether(Attach, AttachDependencies);
             NotTogether(Detach, Attach);
             NotTogether(Detach, AttachDependencies);
+            NotTogether(Wait, Attach);
+            NotTogether(Wait, AttachDependencies);
         }
     }
 
     /// <summary>Two options that ask for opposite things, refused as Compose refuses them.</summary>
     private void NotTogether(string one, string other)
     {
-        if (Given.Contains(one) && Given.Contains(other))
+        if (IsGiven(one) && IsGiven(other))
         {
             throw new UsageException($"--{one} and --{other} do not go together.");
         }
@@ -189,6 +218,8 @@ internal sealed class Arguments
 
     /// <summary>Every value an option was given, in the order written; empty when it was not given.</summary>
     public IReadOnlyList<string> Values(string option) => _values.GetValueOrDefault(option) ?? [];
+
+    public bool IsGiven(string option) => Given.Contains(option);
 
     /// <summary>Every option given, by its name.</summary>
     private IEnumerable<string> Given => _switches.Concat(_values.Keys);

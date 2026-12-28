@@ -48,11 +48,10 @@ internal static class Program
 
             arguments.Check();
 
-            // Compose has these options and this command does not do them yet: it says so and
-            // goes on, so a script written for Compose runs to its end instead of stopping here.
-            foreach (var option in arguments.NotThereYet)
+            // What comes out is the same without these: said, and a script written for Compose goes on.
+            foreach (var option in arguments.LetGo)
             {
-                Terminal.Warning($"--{option} is not there yet in wslc-compose {arguments.Command}: it goes on without it.");
+                Terminal.Warning($"--{option} is not there in wslc-compose {arguments.Command}: it goes on without it.");
             }
 
             return await RunAsync(arguments);

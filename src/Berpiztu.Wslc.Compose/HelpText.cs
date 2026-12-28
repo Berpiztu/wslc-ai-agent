@@ -8,9 +8,9 @@ internal static class HelpText
 
         Usage: wslc-compose [OPTIONS] COMMAND [SERVICE...]
 
-        The command line is Compose's own: every option Compose has for these commands is taken.
+        The command line is Compose's own: every option Compose has for these commands is known.
         The ones below are done. Of the rest, some ask for what already happens and change
-        nothing; the others are not there yet, and the command says so and goes on without them.
+        nothing; the others are not there yet, and the command says so and does nothing.
 
         After build, up, start, stop, restart and logs, the names of services: the command is then
         of those alone. Up and build take with them the services they depend on, and a service
@@ -47,6 +47,7 @@ internal static class HelpText
         Of 'build':
               --no-cache               Build every layer again, taking nothing an earlier build left.
               --pull                   Ask the registry for the base images again.
+              --build-arg NAME=VALUE   A build argument, over the file's; may be given several times.
 
         Of 'up':
           -d, --detach                 Come back once the containers are up. Without it, up stays and shows their
@@ -58,6 +59,12 @@ internal static class HelpText
               --attach SERVICE         Show the logs of that service alone; may be given several times.
               --no-attach SERVICE      Do not show the logs of that one; may be given several times.
               --attach-dependencies    With services named, show the logs of the ones they depend on too.
+              --force-recreate         Recreate the containers though nothing of them changed.
+              --no-deps                The services named alone, without the ones they depend on.
+              --wait                   Come back once the services are running, or healthy when they have a
+                                       health check; it fails as soon as one cannot be.
+              --wait-timeout SECONDS   Wait no longer than that.
+          -t, --timeout SECONDS        What a container is given to stop before it is killed.
               --no-start               Create the containers and leave them stopped.
               --remove-orphans         Remove the project's containers whose service the file no longer has.
           -y, --yes                    Answer yes to what up asks: whether this file is to replace another one
@@ -73,6 +80,9 @@ internal static class HelpText
 
         Of 'down':
           -v, --volumes                Remove the project's volumes too, and what they hold.
+
+        Of 'down', 'stop' and 'restart':
+          -t, --timeout SECONDS        What each container is given to stop before it is killed. Without it: its own.
 
         Of 'config':
           -q, --quiet                  Read and judge the file, and print nothing of it.

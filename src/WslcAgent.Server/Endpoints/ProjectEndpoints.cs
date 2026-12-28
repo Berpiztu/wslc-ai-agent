@@ -109,10 +109,10 @@ public static class ProjectEndpoints
         group.MapPost("/{name}/start", (string name, ProjectLifecycle lifecycle, CancellationToken ct) => lifecycle.VerbAsync(name, ProjectLifecycle.Start, ct))
             .WithName("StartProject");
 
-        group.MapPost("/{name}/stop", (string name, ProjectLifecycle lifecycle, CancellationToken ct) => lifecycle.VerbAsync(name, ProjectLifecycle.Stop, ct))
+        group.MapPost("/{name}/stop", (string name, ProjectLifecycle lifecycle, int? timeout, CancellationToken ct) => lifecycle.VerbAsync(name, ProjectLifecycle.Stop, ct, timeout))
             .WithName("StopProject");
 
-        group.MapPost("/{name}/restart", (string name, ProjectLifecycle lifecycle, CancellationToken ct) => lifecycle.VerbAsync(name, ProjectLifecycle.Restart, ct))
+        group.MapPost("/{name}/restart", (string name, ProjectLifecycle lifecycle, int? timeout, CancellationToken ct) => lifecycle.VerbAsync(name, ProjectLifecycle.Restart, ct, timeout))
             .WithName("RestartProject");
 
         // The project's logs as one, each line said by its container: a whole reading, or the lines after one already read.
@@ -122,7 +122,7 @@ public static class ProjectEndpoints
 
         // Removes the project's containers and networks; its volumes only when the body says so.
         group.MapPost("/{name}/down", (string name, ProjectDownRequest? request, ProjectLifecycle lifecycle, CancellationToken ct) =>
-                lifecycle.DownAsync(name, request?.Volumes ?? false, ct))
+                lifecycle.DownAsync(name, request ?? new ProjectDownRequest(), ct))
             .WithName("DownProject");
 
         // Windows' own Open dialog on the agent's desktop: only for someone sitting
