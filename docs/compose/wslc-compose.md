@@ -190,8 +190,19 @@ then the ones of `--env-file`, then the ones in the `.env` beside the file.
 
 The command line is Compose's own, whole: a script written for Compose has
 its first word changed and runs. So every option Compose has for these
-commands is taken, wherever it stands, and none of them is an error. Each
-gets one of three things:
+commands is taken, and none of them is an error. The line is read as Compose
+reads it:
+
+- Before the command stand the options of every command (`-f`, `-p`,
+  `--profile`…); after it, its own, before or after the services' names. The
+  general ones are taken after the command too, which Compose does not do.
+- A letter is its command's: `-v` is the volumes of a `down`, `-t` the
+  timeout of a `stop` and the timestamps of a `logs`.
+- Letters may be joined, and the last take its value with no space: `-dt 5`,
+  `-t5`, `-t=5`. A switch may be given as `--detach=false`.
+- `--` ends the options: what follows it is services' names.
+
+Each option gets one of three things:
 
 - **Done**: the ones in the tables above, and for the lists `ps -q`,
   `ps --services`, `ps --format json`, `ls -q`, `ls --format json`,
@@ -211,8 +222,9 @@ gets one of three things:
   `--remove-orphans`; `stop -t`; `ps --filter`, `--status`; `config
   --format`, `-o`; a template in `--format`.
 
-What is refused is what Compose refuses: an option it does not have, or one
-of another command (`ps --no-cache`). `--dry-run` is done by every command
+What is refused is what Compose refuses: an option it does not have, one
+of another command (`ps --no-cache`), or a command's own before the command
+(`-d up`). `--dry-run` is done by every command
 that changes something, never let go by: an option that makes a command
 harmless cannot be one that is ignored.
 
@@ -271,9 +283,10 @@ where it was asked for.
 Compose on WSLC is new, and this is what it still lacks. We are working on
 it; none of it fails in silence, each is said where it is met.
 
-**Commands.** `pull`, `push`, `exec`, `run`, `kill`, `rm`, `create`,
-`pause`, `unpause`, `top`, `events`, `images`, `port` and `cp`: the command
-answers that it has none yet (exit code `2`). Services' names after `down`,
+**Commands.** `attach`, `bridge`, `commit`, `cp`, `create`, `events`,
+`exec`, `export`, `images`, `kill`, `pause`, `port`, `publish`, `pull`,
+`push`, `rm`, `run`, `scale`, `stats`, `top`, `unpause`, `volumes`, `wait`
+and `watch`: the command answers that it has none yet (exit code `2`). Services' names after `down`,
 `ps` and `config`.
 
 **Options.** The ones listed above as *Not there yet*

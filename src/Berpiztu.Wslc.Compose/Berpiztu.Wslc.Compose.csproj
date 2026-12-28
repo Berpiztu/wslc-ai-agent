@@ -17,4 +17,8 @@
     <ProjectReference Include="..\WslcAgent.ApiClient\WslcAgent.ApiClient.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="WslcAgent.Server.Tests" />
+  </ItemGroup>
+
 </Project>
