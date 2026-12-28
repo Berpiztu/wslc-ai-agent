@@ -44,6 +44,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         "stop" => VerbAsync("stop", "Stopped"),
         "restart" => VerbAsync("restart", "Restarted"),
         "logs" => LogsAsync(),
+        "exec" => ExecAsync(),
         "ps" => PsAsync(),
         "ls" => LsAsync(),
         "version" => VersionAsync(),
@@ -220,17 +221,9 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return Program.Ok;
         }
 
-        var build = new ProjectBuildRequest(request, NoCache: arguments.Has(Arguments.NoCache), Pull: arguments.Has(Arguments.Pull), Args: BuildArgs());
+        var build = new ProjectBuildRequest(request, NoCache: arguments.Has(Arguments.NoCache), Pull: arguments.Has(Arguments.Pull), Args: Assigned(Arguments.BuildArg));
         return await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.BuildProjectAsync(build, Stop));
     }
-
-    /// <summary>The build arguments given, each with its value: one written by its name alone takes the one this terminal has for it, and is left out when it has none, as Compose does.</summary>
-    private List<string> BuildArgs() =>
-    [
-        .. arguments.Values(Arguments.BuildArg)
-            .Select(arg => arg.Contains('=') ? arg : Environment.GetEnvironmentVariable(arg) is { } value ? $"{arg}={value}" : "")
-            .Where(arg => arg.Length > 0),
-    ];
 
     /// <summary>The service each image the file builds is for, by the image's name: what a build's lines are said by.</summary>
     private static Dictionary<string, string> Built(ComposePlan plan) =>

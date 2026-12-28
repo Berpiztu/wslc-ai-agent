@@ -134,6 +134,12 @@ public sealed class FakeWslcRunner : IWslcRunner
     public IWslcSession StartInteractive(IReadOnlyList<string> args, int columns = 120, int rows = 30) =>
         throw new NotSupportedException("The scripted runner does not start interactive sessions.");
 
+    /// <summary>What a command with its caller's streams is; none unless a test gives one.</summary>
+    public Func<IReadOnlyList<string>, bool, IWslcSession>? Attached { get; init; }
+
+    public IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30) =>
+        Attached?.Invoke(args, terminal) ?? throw new NotSupportedException("This test gave no attached command.");
+
     public static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
 }

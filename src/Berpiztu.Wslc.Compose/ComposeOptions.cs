@@ -25,9 +25,9 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
         Letters: new() { ['f'] = FileOption, ['p'] = ProjectOption, ['h'] = Help, ['v'] = VersionFlag });
 
     /// <summary>
-    /// The commands whose options are known. <c>run</c> and <c>exec</c> are
-    /// not there yet (<see cref="Missing"/>); their options are, because
-    /// what follows their service is read by them.
+    /// The commands whose options are known. <c>run</c> is not there yet
+    /// (<see cref="Missing"/>); its options are, because what follows its
+    /// service is read by them.
     /// </summary>
     private static readonly Dictionary<string, ComposeOptions> Commands = new(StringComparer.Ordinal)
     {
@@ -61,7 +61,7 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
         ["logs"] = new(
             Done: [Follow, TailOption, Timestamps, SinceOption, NoLogPrefix, "no-color"],
             Same: [],
-            Later: ["until", "index"],
+            Later: ["until", IndexOption],
             Letters: new() { ['f'] = Follow, ['n'] = TailOption, ['t'] = Timestamps }),
         ["ps"] = new(
             Done: [All, Quiet, ServiceNames, FormatOption],
@@ -84,16 +84,17 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
                 ['u'] = User, ['v'] = Volume, ['w'] = WorkingFolder,
             }),
         ["exec"] = new(
-            Done: [],
-            Same: [],
-            Later: [Detach, Env, "index", Interactive, NoTty, "privileged", Tty, User, WorkingFolder],
+            Done: [Detach, Env, IndexOption, NoTty, User, WorkingFolder],
+            // What is typed always goes in, and a terminal is given whenever there is one, as under Compose.
+            Same: [Interactive, Tty],
+            Later: [Privileged],
             Letters: new() { ['d'] = Detach, ['e'] = Env, ['i'] = Interactive, ['t'] = Tty, ['T'] = NoTty, ['u'] = User, ['w'] = WorkingFolder }),
     };
 
     /// <summary>Compose's commands that the agent has nothing behind yet: named, so the answer is "not yet" and not "unknown".</summary>
     private static readonly HashSet<string> NotYet = new(StringComparer.Ordinal)
     {
-        "attach", "bridge", "commit", "cp", "create", "events", "exec", "export", "images", "kill", "pause", "port", "publish", "pull", "push", "rm", "run", "scale",
+        "attach", "bridge", "commit", "cp", "create", "events", "export", "images", "kill", "pause", "port", "publish", "pull", "push", "rm", "run", "scale",
         "stats", "top", "unpause", "volumes", "wait", "watch",
     };
 
@@ -102,7 +103,7 @@ internal sealed record ComposeOptions(string[] Done, string[] Same, string[] Lat
     {
         FileOption, ProjectOption, DirectoryOption, ProfileOption, EnvFileOption, AgentOption, TokenOption, AnsiOption, ProgressOption, FormatOption,
         TimeoutOption, WaitTimeout, "scale", "exit-code-from", Attach, NoAttach, BuildArg, "builder", "memory", "ssh", "provenance", "sbom",
-        "rmi", "filter", "status", "output", "hash", TailOption, SinceOption, "until", "index",
+        "rmi", "filter", "status", "output", "hash", TailOption, SinceOption, "until", IndexOption,
         "cap-add", "cap-drop", "entrypoint", Env, "env-from-file", "label", "name", Publish, User, Volume, WorkingFolder,
     };
 

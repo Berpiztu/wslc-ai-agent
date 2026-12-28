@@ -58,6 +58,14 @@ public interface IWslcRunner
     /// otherwise. The caller owns the session and disposes it.
     /// </summary>
     IWslcSession StartInteractive(IReadOnlyList<string> args, int columns = 120, int rows = 30);
+
+    /// <summary>
+    /// The same for a command whose terminal, or whose streams, are the
+    /// caller's own: over pipes when it asks for no <paramref name="terminal"/>,
+    /// and with one, going on from where the caller's cursor stands instead of
+    /// clearing its screen.
+    /// </summary>
+    IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30);
 }
 
 /// <summary>What would be executed for one command: the <c>wslc</c> binary and its effective arguments.</summary>
@@ -314,14 +322,20 @@ public sealed class WslcRunner(IOptionsMonitor<WslcOptions> options, ISelectedSe
     [System.Runtime.Versioning.SupportedOSPlatformGuard("windows")]
     public bool SupportsTerminal => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763);
 
-    public IWslcSession StartInteractive(IReadOnlyList<string> args, int columns = 120, int rows = 30)
+    public IWslcSession StartInteractive(IReadOnlyList<string> args, int columns = 120, int rows = 30) =>
+        StartSession(args, terminal: true, columns, rows, fromCursor: false);
+
+    public IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30) =>
+        StartSession(args, terminal, columns, rows, fromCursor: true);
+
+    private IWslcSession StartSession(IReadOnlyList<string> args, bool terminal, int columns, int rows, bool fromCursor)
     {
         var command = Resolve(args);
         EnsureNotStopped(args, command.Args, session.Name);
-        if (SupportsTerminal)
+        if (terminal && SupportsTerminal)
         {
             logger.LogInformation("wslc {Args} (terminal)", ShownValues.Line(command.Args));
-            return new TerminalSession(PseudoConsole.Start(CommandLine(command), columns, rows), command.Args);
+            return new TerminalSession(PseudoConsole.Start(CommandLine(command), columns, rows, fromCursor), command.Args);
         }
 
         var startInfo = new ProcessStartInfo(command.Executable)

@@ -17,6 +17,7 @@ internal sealed class PseudoConsole : IDisposable
 {
     private const int ExtendedStartupInfoPresent = 0x00080000;
     private const nint PseudoConsoleAttribute = 0x00020016;
+    private const uint InheritCursor = 1;
     private const int StandardInput = -10;
     private const int StandardOutput = -11;
     private const int StandardError = -12;
@@ -26,6 +27,8 @@ internal sealed class PseudoConsole : IDisposable
     private readonly nint _handle;
     private readonly SafeFileHandle _process;
     private readonly nint _attributes;
+    private readonly Lock _resizing = new();
+    private bool _ended;
     private bool _closed;
 
     private PseudoConsole(nint handle, SafeFileHandle process, nint attributes, int processId, Stream input, Stream output)
@@ -47,7 +50,12 @@ internal sealed class PseudoConsole : IDisposable
     public Stream Output { get; }
 
     /// <summary>Starts <paramref name="commandLine"/> attached to a new pseudo console of the given size.</summary>
-    public static PseudoConsole Start(string commandLine, int columns, int rows)
+    /// <param name="fromCursor">
+    /// What it shows goes on from where the cursor stands in the terminal it is shown on, and does not
+    /// begin by clearing it: for a console with other things on it. It asks that terminal where the
+    /// cursor is, so what the terminal answers has to reach <see cref="Input"/>.
+    /// </param>
+    public static PseudoConsole Start(string commandLine, int columns, int rows, bool fromCursor = false)
     {
         // Two anonymous pipes: the console reads one and writes the other, and
         // this process keeps the opposite ends.
@@ -58,7 +66,7 @@ internal sealed class PseudoConsole : IDisposable
         }
 
         var size = new Coord { X = (short)Math.Clamp(columns, 1, short.MaxValue), Y = (short)Math.Clamp(rows, 1, short.MaxValue) };
-        var created = CreatePseudoConsole(size, consoleReads, consoleWrites, 0, out var handle);
+        var created = CreatePseudoConsole(size, consoleReads, consoleWrites, fromCursor ? InheritCursor : 0, out var handle);
         // The console owns its ends now; holding them open would keep the
         // output pipe alive after the child exits and the reader would hang.
         CloseHandle(consoleReads);
@@ -112,12 +120,33 @@ internal sealed class PseudoConsole : IDisposable
     /// <summary>Tells the shell the window changed, so full-screen programs redraw at the new size.</summary>
     public void Resize(int columns, int rows)
     {
-        if (_closed)
+        lock (_resizing)
         {
-            return;
+            if (!_ended)
+            {
+                ResizePseudoConsole(_handle, new Coord { X = (short)Math.Clamp(columns, 1, short.MaxValue), Y = (short)Math.Clamp(rows, 1, short.MaxValue) });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closes the console and leaves <see cref="Output"/> open: the last of
+    /// what it shows comes out, and then the output ends. Older Windows do not
+    /// come back from it until that has been read.
+    /// </summary>
+    public void Close()
+    {
+        lock (_resizing)
+        {
+            if (_ended)
+            {
+                return;
+            }
+
+            _ended = true;
         }
 
-        ResizePseudoConsole(_handle, new Coord { X = (short)Math.Clamp(columns, 1, short.MaxValue), Y = (short)Math.Clamp(rows, 1, short.MaxValue) });
+        ClosePseudoConsole(_handle);
     }
 
     public bool HasExited => _process.IsInvalid || WaitForSingleObject(_process.DangerousGetHandle(), 0) == 0;
@@ -141,7 +170,7 @@ internal sealed class PseudoConsole : IDisposable
 
         _closed = true;
         // Closing the console ends the session: the child sees its terminal go.
-        ClosePseudoConsole(_handle);
+        Close();
         if (_attributes != nint.Zero)
         {
             DeleteProcThreadAttributeList(_attributes);

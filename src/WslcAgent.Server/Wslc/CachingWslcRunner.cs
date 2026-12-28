@@ -77,6 +77,12 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
         return inner.StartInteractive(args, columns, rows);
     }
 
+    public IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30)
+    {
+        Clear();
+        return inner.StartAttached(args, terminal, columns, rows);
+    }
+
     /// <summary>
     /// Whether a command is one of the cached reads, and if so whether it may be
     /// served stale: <c>stats</c> takes a second or two per launch against a

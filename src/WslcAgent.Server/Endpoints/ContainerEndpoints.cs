@@ -195,6 +195,20 @@ public static class ContainerEndpoints
             })
             .WithName("ContainerExecStream");
 
+        // A command with its caller's own terminal or streams, and its exit code: the protocol is AttachedSocket's.
+        group.Map("/{container}/exec/attach", async (HttpContext http, string container, AttachedCommands commands) =>
+            {
+                if (!http.WebSockets.IsWebSocketRequest)
+                {
+                    return Results.Problem("This endpoint is a WebSocket.", statusCode: StatusCodes.Status400BadRequest, title: "Not a WebSocket request");
+                }
+
+                using var socket = await http.WebSockets.AcceptWebSocketAsync();
+                await commands.ExecAsync(socket, container, http.RequestAborted);
+                return Results.Empty;
+            })
+            .WithName("AttachContainerExec");
+
         // A window on the agent's desktop: only for someone sitting at it.
         group.MapPost("/{container}/open-terminal", async Task<Results<Ok<NativeTerminalResult>, ProblemHttpResult>> (
                 HttpContext http, string container, OpenTerminalRequest? request, NativeTerminals terminals, CancellationToken ct) =>

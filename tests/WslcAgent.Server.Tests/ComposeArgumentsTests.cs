@@ -133,6 +133,8 @@ public sealed class ComposeArgumentsTests
     [InlineData("up --no-recreate --scale web=2", "wslc-compose up has no --no-recreate, --scale yet. Nothing was done.")]
     [InlineData("up --dry-run --no-recreate", "wslc-compose up has no --no-recreate yet. Nothing was done.")]
     [InlineData("ps --format {{.ID}}", "wslc-compose ps has --format table and json, and not '{{.ID}}' yet. Nothing was done.")]
+    [InlineData("exec web", "'exec' takes a service and the command to run in its container.")]
+    [InlineData("exec --privileged web ls", "wslc cannot give a command extended privileges: exec has no --privileged on WSLC. Nothing was done.")]
     [InlineData("stop -t soon", "--timeout is a number of seconds, not 'soon'.")]
     public void What_is_wrong_is_what_the_message_names(string line, string message) => Assert.Equal(message, Refusal(line));
 }

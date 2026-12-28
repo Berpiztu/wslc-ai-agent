@@ -25,6 +25,7 @@ internal static class HelpText
           stop      Stop the project's containers.
           restart   Restart the project's containers that are running.
           logs      Show what the project's containers wrote, as one log; -f to follow it.
+          exec      Run a command in the container of a service that is running: exec web bash.
           ps        List the project's containers that are running; -a, all of them.
           ls        List the projects with a container running; -a, all of them.
           version   The version of wslc-compose and of the agent it talks to.
@@ -77,6 +78,14 @@ internal static class HelpText
           -t, --timestamps             Each line with the moment it was written.
               --since TIME             From that moment on (RFC 3339, or Unix seconds).
               --no-log-prefix          The lines alone, not said by their containers.
+
+        Of 'exec' (exec [OPTIONS] SERVICE COMMAND [ARGS...]):
+          -T, --no-tty                 No terminal: the output as it comes, for a file or another program. Without it,
+                                       a terminal whenever this command is on one.
+          -e, --env NAME=VALUE         An environment variable for the command; may be given several times.
+          -u, --user USER              Who runs it.
+          -w, --workdir DIR            The folder it starts in, inside the container.
+          -d, --detach                 Leave it running in the background.
 
         Of 'down':
           -v, --volumes                Remove the project's volumes too, and what they hold.

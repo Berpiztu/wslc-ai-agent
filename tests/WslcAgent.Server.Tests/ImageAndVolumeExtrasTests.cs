@@ -89,5 +89,7 @@ public sealed class ImageAndVolumeExtrasTests(WebApplicationFactory<Program> fac
         public Wslc.WslcCommandLine Resolve(IReadOnlyList<string> args) => inner.Resolve(args);
 
         public Wslc.IWslcSession StartInteractive(IReadOnlyList<string> args, int columns = 120, int rows = 30) => inner.StartInteractive(args, columns, rows);
+
+        public Wslc.IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30) => inner.StartAttached(args, terminal, columns, rows);
     }
 }
