@@ -35,7 +35,9 @@ public sealed partial class ProjectLifecycle
 
     private async Task<ProjectResult> TakeDownAsync(string name, ProjectDownRequest request, CancellationToken cancellationToken)
     {
-        var plan = await dependencies.PlanAsync(name, cancellationToken);
+        // After a down nothing is kept of the project: its volumes, left there then, are known from the file sent.
+        var plan = await dependencies.PlanAsync(name, cancellationToken)
+            ?? (request.File is { } file ? await dependencies.SentAsync(name, file, cancellationToken) : null);
         var all = await MembersAsync(name, plan, cancellationToken, oneOffs: true);
         var named = request.Services ?? [];
         if (named.FirstOrDefault(service => plan?.Services.All(other => other.Name != service) != false && all.All(member => ServiceOf(member) != service)) is { } unknown)
