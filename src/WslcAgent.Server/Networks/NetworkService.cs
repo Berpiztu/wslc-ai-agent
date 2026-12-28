@@ -35,6 +35,12 @@ public sealed class NetworkService(IWslcRunner wslc, ContainerUsageScanner usage
         return new NetworkListResponse(networks, networks.Count, totals.NetReceivedBytes, totals.NetSentBytes);
     }
 
+    public async Task<HashSet<string>> NamesAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await wslc.RunAsync(["network", "list", "--format", "json"], cancellationToken: cancellationToken);
+        return WslcJson.ParseRows(result.Stdout).Select(row => row.GetString("Name").Trim()).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>The first <c>wslc</c> that creates a network with IPv6.</summary>
     private static readonly Version TakesIpv6 = new(3, 0, 5);
 

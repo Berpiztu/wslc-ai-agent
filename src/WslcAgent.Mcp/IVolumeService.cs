@@ -8,6 +8,9 @@ public interface IVolumeService
     /// <summary>Managed volumes on the selected session, with usage.</summary>
     Task<VolumeListResponse> ListAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Their names alone: one command, where the list asks for what every container uses.</summary>
+    Task<HashSet<string>> NamesAsync(CancellationToken cancellationToken = default);
+
     /// <summary><c>wslc volume create</c> with the request's driver, size, labels and options.</summary>
     Task CreateAsync(CreateVolumeRequest request, CancellationToken cancellationToken = default);
 

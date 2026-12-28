@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using WslcAgent.ApiClient.Contracts;
+using WslcAgent.Mcp;
 using WslcAgent.Server.Wslc;
 
 namespace WslcAgent.Server.Tests;
@@ -10,6 +12,19 @@ public sealed class NetworksEndpointTests(WebApplicationFactory<Program> factory
     : IClassFixture<WebApplicationFactory<Program>>
 {
     private const string Usage = "container list --all --format json";
+
+    /// <summary>An up asks what there is twice: with every network inspected and every container measured, it took twice as long.</summary>
+    [Fact]
+    public async Task The_names_alone_inspect_no_network()
+    {
+        var runner = new FakeWslcRunner().Answer("network list --format json", FakeWslcRunner.Fixture("network-list.ndjson"));
+        using var agent = factory.Agent(runner);
+
+        var names = await agent.Services.GetRequiredService<INetworkService>().NamesAsync();
+
+        Assert.Equal(["appnet", "bridge", "host", "none"], names.Order());
+        Assert.DoesNotContain(runner.Calls.ToList(), call => call is ["network", "inspect", ..]);
+    }
 
     [Fact]
     public async Task List_merges_inspect_ipam_and_marks_attached_networks()
