@@ -182,7 +182,17 @@ public sealed partial class ContainerService(
     {
         var args = new List<string> { "container", "rm" }.Flag("--force", force).Flag("--volumes", volumes);
         args.Add(WslcArgs.Require(container, "container"));
-        await wslc.RunAsync(args, cancellationToken: cancellationToken);
+        gaps.TakenAway(container);
+        try
+        {
+            await wslc.RunAsync(args, cancellationToken: cancellationToken);
+        }
+        catch
+        {
+            gaps.NotTakenAway(container);
+            throw;
+        }
+
         policies.Remove(container);
         registry.Removed(Resources.ResourceRegistry.Container, container);
     }

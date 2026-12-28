@@ -28,6 +28,9 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     /// <summary>The level from which it has the rest of Compose's commands and options.</summary>
     private const int HasTheRest = 65;
 
+    /// <summary>The level from which a down leaves what Compose leaves, takes the dependents of a service named, and can only say what it would remove.</summary>
+    private const int DownAsCompose = 66;
+
     /// <summary>What an agent before that has nothing behind, or would let go by without a word.</summary>
     private static readonly string[] New =
         [Arguments.ScaleOption, Arguments.NoRecreate, Arguments.Rmi, Arguments.Signal, Arguments.NoInterpolate, Arguments.HashOption, Arguments.Output, Arguments.IndexOption];
@@ -378,8 +381,8 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             return Program.Ok;
         }
 
-        // From this moment: what the containers wrote before this up is not this up's to show.
-        var began = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffff00Z", System.Globalization.CultureInfo.InvariantCulture);
+        // What the containers wrote before this up is not this up's to show.
+        var began = preview.Exists && up.Start && !arguments.Has(Arguments.Detach) ? await LastWrittenAsync(preview.Name) : "";
         var ended = await new JobFollower(Api, interrupt, Built(plan)).FollowAsync(await Api.StartProjectAsync(up, Stop));
 
         // Detached, or with nothing started, or cancelled: it comes back here. Otherwise it stays
@@ -406,6 +409,17 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             ? await AttachedAsync(preview.Name, attached, began, ended)
             : ended;
     }
+
+    /// <summary>
+    /// When the project's containers wrote last, by the stamp of the line:
+    /// their clock is WSL's, which can be seconds away from Windows', so a
+    /// moment of this one's would hide lines or show old ones. Why one could
+    /// not start is the agent's line, stamped by Windows, and does not count.
+    /// </summary>
+    private async Task<string> LastWrittenAsync(string project) =>
+        (await Api.GetProjectLogsAsync(project, tail: 1, cancellationToken: Stop)).Lines
+            .Where(line => !line.Text.StartsWith("The container could not start: ", StringComparison.Ordinal))
+            .Select(line => line.Time).Max(StringComparer.Ordinal) ?? "";
 
     /// <summary>The images an up builds: the ones that are not there, every one with <c>--build</c>, none with <c>--no-build</c>.</summary>
     private string WhatToBuild =>
@@ -590,18 +604,22 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> DownAsync()
     {
         var project = await _file.ProjectNameAsync(Stop);
-        if (DryRun(
-            [
-                .. (await TakenAsync(project)).Select(member => $"would remove container {member.Name}"),
-                .. arguments.Services.Count > 0 ? [] : new[] { $"would remove the networks of project {project}{(arguments.Has(Arguments.Volumes) ? ", and its volumes" : "")}" },
-            ]))
+        // An older agent would remove what was only asked about, or a run's container, at work as it may be.
+        if (agent.ApiLevel < DownAsCompose && (arguments.Has(Arguments.DryRun) || arguments.Services.Count > 0
+            || (!arguments.Has(Arguments.RemoveOrphans) && (await OfProjectAsync(project, oneOffs: true)).Any(container => container.OneOff.Length > 0))))
+        {
+            throw new CommandFailed($"The agent at {agent.Address} is older than this wslc-compose and would remove more than this asks for. Update the agent.");
+        }
+
+        // Stopped before they are removed, as Compose does: what they run ends as it should, and is not killed.
+        var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption), arguments.Services, arguments.Last(Arguments.Rmi),
+            RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), DryRun: arguments.Has(Arguments.DryRun));
+        var removed = await Api.DownProjectAsync(project, down, Stop);
+        if (DryRun(removed.Done.Select(what => $"would remove {(what.Contains(' ') ? what : $"container {what}")}")))
         {
             return Program.Ok;
         }
 
-        // Stopped before they are removed, as Compose does: what they run ends as it should, and is not killed.
-        var down = new ProjectDownRequest(arguments.Has(Arguments.Volumes), Stop: true, arguments.Seconds(Arguments.TimeoutOption), arguments.Services, arguments.Last(Arguments.Rmi));
-        var removed = await Api.DownProjectAsync(project, down, Stop);
         Said(removed, "Removed");
         foreach (var note in removed.Notes ?? [])
         {

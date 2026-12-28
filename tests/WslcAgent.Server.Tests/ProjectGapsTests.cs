@@ -59,9 +59,34 @@ public sealed class ProjectGapsTests
         Assert.Equal(1, opened);
     }
 
-    private static ProjectGaps Gaps()
+    [Fact]
+    public async Task A_container_the_agent_was_asked_to_remove_has_nothing_started_again()
     {
-        var options = Options.Create(new WslcOptions { DataDirectory = TestHost.TempDataDirectory() });
+        var data = TestHost.TempDataDirectory();
+        var gaps = Gaps(data);
+        var opened = 0;
+        gaps.Opened += _ => opened++;
+        await gaps.AnnotateAsync([Member("getemails"), Member("backend")], complete: true);
+
+        gaps.TakenAway("id-backend");
+        Assert.NotNull((await gaps.AnnotateAsync([Member("getemails")], complete: true))[0].MissingServices);
+        Assert.Equal(0, opened);
+
+        // Nor by an agent that starts after it.
+        gaps = Gaps(data);
+        gaps.Opened += _ => opened++;
+        await gaps.AnnotateAsync([Member("getemails")], complete: true);
+        Assert.Equal(0, opened);
+
+        // Made again, and then taken away by something else.
+        await gaps.AnnotateAsync([Member("getemails"), Member("backend") with { Id = "other" }], complete: true);
+        await gaps.AnnotateAsync([Member("getemails")], complete: true);
+        Assert.Equal(1, opened);
+    }
+
+    private static ProjectGaps Gaps(string? data = null)
+    {
+        var options = Options.Create(new WslcOptions { DataDirectory = data ?? TestHost.TempDataDirectory() });
         var folder = Path.Combine(options.Value.DataDirectory, "projects", "shop");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "compose.yaml"), """

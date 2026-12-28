@@ -117,7 +117,7 @@ internal sealed partial class Commands
                 Terminal.Line($"container \"{container?.Name ?? id}\" exited with status code {code}");
                 if (arguments.Has(Arguments.DownProject))
                 {
-                    Said(await Api.DownProjectAsync(project, new ProjectDownRequest(Stop: true), Stop), "Removed");
+                    Said(await Api.DownProjectAsync(project, new ProjectDownRequest(Stop: true, RemoveOrphans: false), Stop), "Removed");
                     return code;
                 }
             }
@@ -291,19 +291,22 @@ internal sealed partial class Commands
     private async Task<int> EventsAsync()
     {
         var project = await _file.ProjectNameAsync(Stop);
-        var since = arguments.IsGiven(Arguments.SinceOption) ? Moment.Of(arguments.Since) : DateTimeOffset.Now;
+        // From the last one there is, and not from now by Windows' clock: they are stamped by WSL's, which can be seconds behind.
+        var since = arguments.IsGiven(Arguments.SinceOption) ? Moment.Of(arguments.Since)
+            : (await Api.GetRecentEventsAsync(1, Stop)).Select(entry => entry.Time.AddTicks(1)).FirstOrDefault(DateTimeOffset.MinValue);
         DateTimeOffset? until = arguments.IsGiven(Arguments.Until) ? Moment.Of(arguments.Last(Arguments.Until)) : null;
         var known = new Dictionary<string, ContainerSummary>(StringComparer.Ordinal);
         var said = new HashSet<(DateTimeOffset, string, string)>();
         while (true)
         {
             // Kept once seen: one that is removed is told by its last events.
+            var entries = (await Api.GetRecentEventsAsync(100, Stop)).Reverse().ToList();
             foreach (var container in (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers.Where(container => container.Project == project))
             {
                 known[container.Name] = container;
             }
 
-            foreach (var entry in (await Api.GetRecentEventsAsync(100, Stop)).Reverse())
+            foreach (var entry in entries)
             {
                 if (entry.Time < since || entry.Time > until || entry.Type != "container" || entry.Name is null || !known.TryGetValue(entry.Name, out var container)
                     || (arguments.Services.Count > 0 && !arguments.Services.Contains(ServiceOf(container), StringComparer.Ordinal)) || !said.Add((entry.Time, entry.Id, entry.Action)))

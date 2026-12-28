@@ -49,7 +49,7 @@ internal sealed record ComposeOptions(string[] Done, Dictionary<char, string> Le
         ["cp"] = new([All, FollowLink, IndexOption], new() { ['a'] = "archive", ['L'] = FollowLink }) { Same = ["archive"] },
         ["create"] = new([BuildImages, ForceRecreate, NoBuild, NoRecreate, Pull, RemoveOrphans, ScaleOption, Yes], new() { ['y'] = Yes }) { Same = ["quiet-pull"] },
         // The agent's down is of every container of the project, the ones the file no longer has among them.
-        ["down"] = new([Volumes, TimeoutOption, Rmi], new() { ['v'] = Volumes, ['t'] = TimeoutOption }) { Same = [RemoveOrphans] },
+        ["down"] = new([Volumes, TimeoutOption, Rmi, RemoveOrphans], new() { ['v'] = Volumes, ['t'] = TimeoutOption }),
         ["events"] = new([JsonOption, SinceOption, Until], []),
         // What is typed always goes in, and a terminal is given whenever there is one, as under Compose.
         ["exec"] = new([Detach, Env, IndexOption, NoTty, User, WorkingFolder], new() { ['d'] = Detach, ['e'] = Env, ['i'] = Interactive, ['t'] = Tty, ['T'] = NoTty, ['u'] = User, ['w'] = WorkingFolder })

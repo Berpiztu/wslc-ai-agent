@@ -25,7 +25,7 @@ public static class ApiCompatibility
     /// the previews (develop) alone: 61 is above them in both, so a number
     /// never says two things.
     /// </summary>
-    public const int Level = 65;
+    public const int Level = 66;
 
     /// <summary>
     /// The oldest client level this agent still serves (sent in <c>/health</c>):
