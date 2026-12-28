@@ -18,6 +18,7 @@ namespace WslcAgent.Server.Projects;
 /// <param name="Networks">The networks there are on the machine, by name: how an external one that is missing is said on its line before anything runs. Not given, nothing is said of it.</param>
 /// <param name="Volumes">The volumes there are on the machine, the same way.</param>
 /// <param name="Contexts">The build contexts a client on another machine sent, each as the file writes it with the archive kept for it on this machine; an empty path for one the client says it will send. A <c>build</c> named here needs no folder.</param>
+/// <param name="Model">The file wanted as values too: <c>resolved</c> or <c>raw</c>; empty for not at all.</param>
 /// <param name="NoDependencies">Of the services asked for by name, those alone, without the ones they depend on.</param>
 public sealed record ComposeSource(
     string Name,
@@ -30,7 +31,8 @@ public sealed record ComposeSource(
     IReadOnlyCollection<string>? Networks = null,
     IReadOnlyCollection<string>? Volumes = null,
     IReadOnlyDictionary<string, string>? Contexts = null,
-    bool NoDependencies = false);
+    bool NoDependencies = false,
+    string Model = "");
 
 /// <summary>An entry of a folder of the agent's machine, as the reader needs it to place a mount.</summary>
 /// <param name="Name">Its name.</param>
@@ -76,7 +78,8 @@ public static partial class ComposeReader
             throw new ArgumentException("The file is not a Compose file: it has no services.");
         }
 
-        return reading.Plan(root, file, yaml);
+        var plan = reading.Plan(root, file, yaml);
+        return source.Model.Length == 0 ? plan : reading.Modelled(plan, yaml, source.Model.Split(','));
     }
 
     /// <summary>
@@ -198,6 +201,18 @@ public static partial class ComposeReader
             return stream.Documents.Count > 0 && Value(stream.Documents[0].RootNode, "") is Dictionary<string, object?> root && root.ContainsKey("services")
                 ? root
                 : null;
+        }
+
+        /// <summary>The plan with the file as values, and with what each service was read as in a few characters (<c>config --hash</c>).</summary>
+        public ComposePlan Modelled(ComposePlan plan, string yaml, IReadOnlyList<string> asked)
+        {
+            var taken = plan.Services.Where(service => service.Enabled).ToList();
+            var ways = asked.Contains("no-normalize") ? null : new ComposeCanonical.Ways(
+                asked.Contains("no-path-resolution") ? "" : source.Folder,
+                asked.Contains("no-env-resolution") ? null : path => source.ReadFile(source.Folder.Length > 0 ? Path.GetFullPath(path, source.Folder) : path) is { } text ? ParseEnvFile(text).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) : null,
+                name => source.Variables.GetValueOrDefault(name));
+            var (json, text) = ComposeModel.Of(yaml, plan.Name, taken.Select(service => service.Name).ToHashSet(StringComparer.Ordinal), asked.Contains("raw") ? written => written : Interpolate, ways);
+            return plan with { Model = json, ModelYaml = text, Hashes = taken.ToDictionary(service => service.Name, ProjectRunner.Hash, StringComparer.Ordinal) };
         }
 
         public ComposePlan Plan(Dictionary<string, object?> root, string file, string yaml)
@@ -525,6 +540,7 @@ public static partial class ComposeReader
             };
             var dependsOn = DependsOn(name, $"{at}/depends_on", Take("depends_on"));
             ExtraHosts(name, $"{at}/extra_hosts", Take("extra_hosts"));
+            var watch = Watches(name, $"{at}/develop", Take("develop"));
 
             foreach (var key in map.Keys)
             {
@@ -560,7 +576,36 @@ public static partial class ComposeReader
                     : $"left out: none of its profiles was asked for ({string.Join(", ", profiles)})");
             }
 
-            return new ComposeService(name, launch, dependsOn, build, profiles, enabled);
+            return new ComposeService(name, launch, dependsOn, build, profiles, enabled, watch.Count > 0 ? watch : null);
+        }
+
+        /// <summary><c>develop.watch</c>: what <c>wslc-compose watch</c> does as the files change.</summary>
+        private List<ComposeWatch> Watches(string service, string at, object? value)
+        {
+            var develop = Map(value);
+            ReadKeys(at, develop, $"{service}: develop", "watch");
+            var watches = new List<ComposeWatch>();
+            var rules = List(develop.GetValueOrDefault("watch"));
+            for (var index = 0; index < rules.Count; index++)
+            {
+                var rule = Map(rules[index]);
+                ReadKeys($"{at}/watch/{index}", rule, $"{service}: develop.watch", "action", "path", "target", "ignore", "include", "initial_sync", "exec");
+                var action = Text(rule.GetValueOrDefault("action"));
+                if (action is not ("sync" or "rebuild" or "restart" or "sync+restart" or "sync+exec"))
+                {
+                    Unsupported($"{at}/watch/{index}/action", $"{service}: develop.watch action {action}");
+                    continue;
+                }
+
+                var exec = Map(rule.GetValueOrDefault("exec"));
+                ReadKeys($"{at}/watch/{index}/exec", exec, $"{service}: develop.watch.exec", "command", "user", "working_dir", "environment");
+                watches.Add(new ComposeWatch(action, Text(rule.GetValueOrDefault("path")), Text(rule.GetValueOrDefault("target")), Texts(rule.GetValueOrDefault("ignore")),
+                    Texts(rule.GetValueOrDefault("include")), IsTrue(rule.GetValueOrDefault("initial_sync")),
+                    exec.Count == 0 ? null : new AttachedStart(exec.GetValueOrDefault("command") is List<object?> words ? Texts(words) : ShellWords.Split(Text(exec.GetValueOrDefault("command"))),
+                        Pairs(exec.GetValueOrDefault("environment")), Text(exec.GetValueOrDefault("user")), Text(exec.GetValueOrDefault("working_dir")))));
+            }
+
+            return watches;
         }
 
         /// <summary><c>build: ./app</c>, or its map with the context, the Dockerfile, the target stage and the arguments.</summary>

@@ -1,0 +1,35 @@
+attach: detach-keys index no-stdin sig-proxy
+bridge:
+build: build-arg builder check memory no-cache print provenance pull push quiet sbom ssh with-dependencies
+commit: author change index message pause
+config: environment format hash images lock-image-digests models networks no-consistency no-env-resolution no-interpolate no-normalize no-path-resolution output profiles quiet resolve-image-digests services variables volumes
+cp: all archive follow-link index
+create: build force-recreate no-build no-recreate pull quiet-pull remove-orphans scale yes
+down: remove-orphans rmi timeout volumes
+events: json since until
+exec: detach env index no-tty privileged user workdir
+export: index output
+images: format quiet
+kill: remove-orphans signal
+logs: follow index no-color no-log-prefix since tail timestamps until
+ls: all filter format quiet
+pause:
+port: index protocol
+ps: all filter format no-trunc orphans quiet services status
+publish: app oci-version resolve-image-digests with-env yes
+pull: ignore-buildable ignore-pull-failures include-deps policy quiet
+push: ignore-missing include-deps quiet
+restart: no-deps timeout
+rm: force stop volumes
+run: build cap-add cap-drop detach entrypoint env env-from-file interactive label name no-deps no-recreate no-tty publish pull quiet quiet-build quiet-pull remove-orphans rm service-ports use-aliases user volume workdir
+scale: no-deps
+start: wait wait-timeout
+stats: aggregate all all-projects format no-stream no-trunc
+stop: timeout
+top:
+unpause:
+up: abort-on-container-exit abort-on-container-failure always-recreate-deps attach attach-dependencies build detach exit-code-from force-recreate menu no-attach no-build no-color no-deps no-log-prefix no-recreate no-start pull quiet-build quiet-pull remove-orphans renew-anon-volumes scale timeout timestamps wait wait-timeout watch yes
+version: format short
+volumes: format quiet
+wait: down-project
+watch: no-up prune quiet

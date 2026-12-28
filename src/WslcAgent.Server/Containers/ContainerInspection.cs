@@ -53,6 +53,7 @@ public sealed record ContainerInspection(
         {
             Name = name,
             Project = ProjectOf(config),
+            ProjectNumber = int.TryParse(Child(config, "Labels").GetString(ProjectLabels.Number), out var number) ? number : 0,
             Ulimits = Ulimits(hostConfig),
             CapAdd = Strings(hostConfig, "CapAdd"),
             CapDrop = Strings(hostConfig, "CapDrop"),

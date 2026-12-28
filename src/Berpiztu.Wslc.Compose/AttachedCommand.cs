@@ -12,7 +12,9 @@ namespace Berpiztu.Wslc.Compose;
 /// with Ctrl+C when there is no terminal to pass it on, the command goes on
 /// inside the container, as it does under Docker.
 /// </summary>
-internal sealed class AttachedCommand(CancellationToken stop)
+/// <param name="reads">What is typed here goes to it; false, only what it prints comes.</param>
+/// <param name="silent">What it prints on its output is not shown.</param>
+internal sealed class AttachedCommand(CancellationToken stop, bool reads = true, bool silent = false)
 {
     /// <summary>A silent command is not taken for a dead connection, by this end or by a proxy between the two.</summary>
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(20), Answered = TimeSpan.FromSeconds(60);
@@ -42,7 +44,7 @@ internal sealed class AttachedCommand(CancellationToken stop)
             await socket.SendAsync(new AttachedMessage(AttachedMessage.Begin, console is null
                 ? start with { Terminal = false }
                 : start with { Columns = Console.WindowWidth, Rows = Console.WindowHeight }), stop);
-            if (!start.Detach)
+            if (!start.Detach && reads)
             {
                 // Not waited for at the end: it is waiting for a key, or for a file to go on.
                 _ = Task.Factory.StartNew(() => TypeAsync(socket, console, over.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -76,6 +78,8 @@ internal sealed class AttachedCommand(CancellationToken stop)
         {
             switch (received.Message)
             {
+                case null when silent && received.Stream == AttachedSocket.Output:
+                    break;
                 case null when terminal:
                     var text = new char[Encoding.UTF8.GetMaxCharCount(received.Data.Length)];
                     Console.Out.Write(text, 0, decoder.GetChars(received.Data.Span, text, flush: false));

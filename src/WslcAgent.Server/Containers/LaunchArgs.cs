@@ -58,7 +58,8 @@ public static class LaunchArgs
         var (project, service) = ProjectLabels.Split(request.Project);
         args.Option("--label", project.Length > 0 ? $"{ProjectLabels.Project}={project}" : "")
             .Option("--label", project.Length > 0 ? $"{ProjectLabels.Service}={service}" : "")
-            .Option("--label", project.Length > 0 && request.ProjectConfig.Length > 0 ? $"{ProjectLabels.Config}={request.ProjectConfig}" : "");
+            .Option("--label", project.Length > 0 && request.ProjectConfig.Length > 0 ? $"{ProjectLabels.Config}={request.ProjectConfig}" : "")
+            .Option("--label", project.Length > 0 && request.ProjectNumber > 1 ? $"{ProjectLabels.Number}={request.ProjectNumber}" : "");
 
         // What inspect will not say back goes on the container itself, for whoever reads it next.
         args.Option("--label", LaunchMemo.Of(request))

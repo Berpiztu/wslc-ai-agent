@@ -34,6 +34,10 @@ public static class ProjectEndpoints
         group.MapPost("/build", (ProjectBuildRequest request, ProjectRunner runner, CancellationToken ct) => runner.StartBuildAsync(request, ct))
             .WithName("BuildProject");
 
+        // A container made from a service for one task, beside the project's own: made, and started by whoever asked for it.
+        group.MapPost("/run", (ProjectRunRequest request, OneOffContainers oneOffs, CancellationToken ct) => oneOffs.CreateAsync(request, ct))
+            .WithName("CreateProjectRun");
+
         group.MapGet("/jobs/{id}", (string id, ProjectRunner runner) => runner.Get(id))
             .WithName("ProjectJob");
 

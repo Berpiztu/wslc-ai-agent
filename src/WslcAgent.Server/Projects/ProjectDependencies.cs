@@ -57,7 +57,8 @@ public sealed class ProjectDependencies(ProjectStore store, IProjectService proj
             .Select(dependency => dependency.Service) ?? [];
         foreach (var needed in running)
         {
-            var dependency = rows.FirstOrDefault(row => row.Project == starting.Project && row.Service == needed);
+            // Of several containers of a service, one that runs is enough.
+            var dependency = rows.Where(row => row.Project == starting.Project && row.Service == needed).OrderByDescending(row => row.IsRunning).FirstOrDefault();
             if (dependency is not { IsRunning: true })
             {
                 throw new InvalidOperationException(
@@ -75,6 +76,12 @@ public sealed class ProjectDependencies(ProjectStore store, IProjectService proj
     {
         var (stopping, rows) = await FindAsync(container, cancellationToken);
         if (stopping is null)
+        {
+            return;
+        }
+
+        // Another container of the same service goes on answering for it.
+        if (stopping.Service.Length == 0 || rows.Any(row => row.Project == stopping.Project && row.Service == stopping.Service && row.Id != stopping.Id && row.IsRunning))
         {
             return;
         }

@@ -1,0 +1,34 @@
+name: demo
+x-any: {a: 1}
+services:
+  web:
+    image: nginx:${TAG:-1}
+    build: ./app
+    command: serve --port 80
+    entrypoint: ["/e", "x y"]
+    environment: [A=1, B]
+    env_file: .envx
+    ports: ["8080:80", "127.0.0.1:81:81/udp", "90", "7000-7001:7000-7001"]
+    volumes: ["./src:/src:ro", "data:/data", "/anon"]
+    depends_on: [db]
+    labels: [k=v]
+    restart: always
+    mem_limit: 512m
+    cpus: 1.5
+    stop_grace_period: 1m30s
+    healthcheck: {test: curl -f x, interval: 90s, retries: 3}
+    networks: [front, default]
+    tmpfs: /tmp
+    dns: 1.1.1.1
+    cap_add: [NET_ADMIN]
+    ulimits: {nofile: 100, nproc: {soft: 1, hard: 2}}
+    extra_hosts: ["a:1.2.3.4"]
+    expose: [99]
+    shm_size: 64m
+    profiles: [p]
+    develop: {watch: [{action: sync, path: ./src, target: /src, ignore: [x]}]}
+  db: {image: db, privileged: true}
+networks:
+  front:
+volumes:
+  data: {driver: local, driver_opts: {o: size=1}}

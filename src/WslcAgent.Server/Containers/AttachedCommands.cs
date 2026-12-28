@@ -9,7 +9,7 @@ namespace WslcAgent.Server.Containers;
 
 /// <summary>
 /// Commands run inside a container for a caller that has them as its own
-/// (<c>wslc-compose exec</c>): its terminal, or its input, output and errors
+/// (<c>wslc-compose exec</c>, <c>run</c> and <c>attach</c>): its terminal, or its input, output and errors
 /// byte for byte, and the code the command ends with. Unlike the shells of the
 /// pages (<see cref="ExecTerminals"/>) they are nobody's to come back to and
 /// have no time limit. When the caller goes, a command with a terminal has its
@@ -21,7 +21,38 @@ public sealed class AttachedCommands(IWslcRunner wslc, ICliActivity activity, IL
     /// <summary>What the caller is given to close its end once it has the exit code.</summary>
     private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(2);
 
-    public async Task ExecAsync(WebSocket webSocket, string container, CancellationToken aborted)
+    /// <summary>A command inside a container that is running.</summary>
+    public Task ExecAsync(WebSocket webSocket, string container, CancellationToken aborted) =>
+        ServeAsync(webSocket, (start, _) =>
+        {
+            var terminal = start.Terminal && !start.Detach && wslc.SupportsTerminal;
+            return Task.FromResult((ExecArgs(container, start, terminal), terminal));
+        }, outlives: true, aborted);
+
+    /// <summary>What a container that is running runs itself. The caller gone, it goes on as it was, and so nothing has to stay for it.</summary>
+    public Task AttachAsync(WebSocket webSocket, string container, CancellationToken aborted) =>
+        ServeAsync(webSocket, async (start, ct) =>
+        {
+            var id = WslcArgs.Require(container, "container");
+            var terminal = start.Terminal && wslc.SupportsTerminal && await HasTerminalAsync(id, ct);
+            return (["container", "attach", id], terminal);
+        }, outlives: false, aborted);
+
+    /// <summary>A container made and not started yet, started with its caller's terminal or streams.</summary>
+    public Task StartAsync(WebSocket webSocket, string container, CancellationToken aborted) =>
+        ServeAsync(webSocket, (start, _) =>
+            Task.FromResult((new List<string> { "container", "start", "--attach", "--interactive", WslcArgs.Require(container, "container") }, start.Terminal && wslc.SupportsTerminal)),
+            outlives: true, aborted);
+
+    private async Task<bool> HasTerminalAsync(string container, CancellationToken cancellationToken)
+    {
+        var inspected = await wslc.RunAsync(["container", "inspect", container, "--format", "json"], cancellationToken: cancellationToken);
+        var root = WslcJson.ParseRows(inspected.Stdout).FirstOrDefault();
+        return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Config", out var config) && config.GetString("Tty").Equals("true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>One command from its first message to its exit code. One that <paramref name="outlives"/> its caller goes on without it.</summary>
+    private async Task ServeAsync(WebSocket webSocket, Func<AttachedStart, CancellationToken, Task<(List<string> Args, bool Terminal)>> command, bool outlives, CancellationToken aborted)
     {
         var socket = new AttachedSocket(webSocket);
         IWslcSession session;
@@ -32,8 +63,8 @@ public sealed class AttachedCommands(IWslcRunner wslc, ICliActivity activity, IL
                 throw new ArgumentException("The connection must begin with the command to run.");
             }
 
-            var terminal = start.Terminal && !start.Detach && wslc.SupportsTerminal;
-            session = wslc.StartAttached(ExecArgs(container, start, terminal), terminal, start.Columns, start.Rows);
+            var (args, terminal) = await command(start, aborted);
+            session = wslc.StartAttached(args, terminal, start.Columns, start.Rows);
         }
         catch (Exception ex) when (ex is WslcException or WslcNotFoundException or ArgumentException or IOException or JsonException)
         {
@@ -49,7 +80,7 @@ public sealed class AttachedCommands(IWslcRunner wslc, ICliActivity activity, IL
         // The command may outlast its caller, and the request does not wait for it then.
         var gone = new CancellationTokenSource();
         await using var _ = aborted.Register(gone.Cancel);
-        var bridge = BridgeAsync(socket, session, gone);
+        var bridge = BridgeAsync(socket, session, gone, outlives);
         await Task.WhenAny(bridge, GoneAsync(gone.Token));
     }
 
@@ -78,7 +109,7 @@ public sealed class AttachedCommands(IWslcRunner wslc, ICliActivity activity, IL
     }
 
     /// <summary>The command to its end, its streams carried both ways while the caller is there.</summary>
-    private async Task BridgeAsync(AttachedSocket socket, IWslcSession session, CancellationTokenSource gone)
+    private async Task BridgeAsync(AttachedSocket socket, IWslcSession session, CancellationTokenSource gone, bool outlives)
     {
         var trace = activity.Start(session.Args);
         var elapsed = Stopwatch.StartNew();
@@ -91,7 +122,7 @@ public sealed class AttachedCommands(IWslcRunner wslc, ICliActivity activity, IL
 
             var ended = session.WaitForExitAsync();
             await Task.WhenAny(ended, GoneAsync(gone.Token));
-            if (!ended.IsCompleted && session.HasTerminal)
+            if (!ended.IsCompleted && (session.HasTerminal || !outlives))
             {
                 session.Kill();
             }

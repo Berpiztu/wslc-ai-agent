@@ -36,6 +36,13 @@ namespace WslcAgent.ApiClient.Contracts;
 /// (<see cref="StoredProject.ClientFile"/>), so the project says where its
 /// file is when it is opened again.
 /// </param>
+/// <param name="Others">More files read over the first, each over the ones before (<c>-f a -f b</c>, <c>compose.override.yaml</c>).</param>
+/// <param name="Model">
+/// The file wanted as values too (<see cref="ComposePlan.Model"/>), in the one form Compose gives them: <c>resolved</c>, with its variables
+/// given theirs, or <c>raw</c>, as they are written; empty for not at all. After it, by commas, what is left as written:
+/// <c>no-normalize</c>, <c>no-path-resolution</c>, <c>no-env-resolution</c>.
+/// </param>
+/// <param name="Files">Files of the caller's machine this one brings in (<c>include</c>, <c>extends</c>), by their paths there: the agent answers with <see cref="NeedsFile"/> and the path of each one it lacks.</param>
 /// <param name="NoDependencies">Of the services named, those alone, without the ones they depend on (<c>up --no-deps</c>). It says nothing with none named.</param>
 public sealed record ComposePlanRequest(
     string Path = "",
@@ -48,7 +55,17 @@ public sealed record ComposePlanRequest(
     IReadOnlyDictionary<string, string>? Contexts = null,
     string ClientFolder = "",
     string ClientFile = "",
-    bool NoDependencies = false);
+    bool NoDependencies = false,
+    IReadOnlyList<ComposeFileText>? Others = null,
+    string Model = "",
+    IReadOnlyDictionary<string, string>? Files = null)
+{
+    /// <summary>What the refusal of a file that brings in another begins with, before that one's path.</summary>
+    public const string NeedsFile = "The file brings in another one, which is not there: ";
+}
+
+/// <summary>A Compose file read over another: by its path on the agent's machine, or as its text when it is on the caller's.</summary>
+public sealed record ComposeFileText(string Path = "", string Yaml = "");
 
 /// <summary>
 /// Body of <c>POST /api/v1/projects/contexts</c>: a build context as the
@@ -153,7 +170,10 @@ public sealed record ComposePlan(
     IReadOnlyList<ComposeVariable> Variables,
     IReadOnlyList<ComposeContext>? Contexts = null,
     string Folder = "",
-    bool NeedsFolder = false);
+    bool NeedsFolder = false,
+    string? Model = null,
+    string? ModelYaml = null,
+    IReadOnlyDictionary<string, string>? Hashes = null);
 
 /// <summary>A build context a Compose file names by a relative path.</summary>
 /// <param name="Path">The context as the file writes it (<c>./app</c>, <c>.</c>): what the request names it by.</param>
@@ -195,9 +215,14 @@ public sealed record ComposeVariable(string Name, string Value, bool Set);
 /// (<see cref="BuildNone"/>), and then one that is not there refuses the save.
 /// </param>
 /// <param name="ForceRecreate">Recreate the containers of the services named, or of all of them, though nothing of them changed; one they depend on only when it did.</param>
+/// <param name="Without">A service whose container is not made: what a <c>run</c> of it needs is made ready (its networks, volumes and image, and the services it depends on), and the run makes one of its own (<see cref="ProjectRunRequest"/>).</param>
+/// <param name="RecreateDependencies">Recreate the containers of the services the ones named depend on, though nothing of them changed.</param>
+/// <param name="NoRecreate">Containers that are there are left as they are, whatever the file says now.</param>
+/// <param name="Scale">How many containers of each service named; one of the others. Those over the number are removed.</param>
+/// <param name="Pull"><c>always</c>: the images that are not built are pulled again first; <c>never</c>: one that is not there refuses the save. Empty, what is missing is pulled.</param>
 /// <param name="Timeout">The seconds a container that is recreated is given to stop before it is killed; null for its own.</param>
 public sealed record ProjectUpRequest(ComposePlanRequest File, bool Start = false, bool RemoveOrphans = false, bool AddServices = false, bool ReplaceFile = false, string Build = ProjectUpRequest.BuildAll,
-    bool ForceRecreate = false, int? Timeout = null)
+    bool ForceRecreate = false, int? Timeout = null, string Without = "", bool NoRecreate = false, IReadOnlyDictionary<string, int>? Scale = null, string Pull = "", bool RecreateDependencies = false)
 {
     public const string BuildAll = "";
     public const string BuildMissing = "missing";
@@ -237,6 +262,7 @@ public sealed record ProjectBuildRequest(ComposePlanRequest File, bool NoCache =
 /// before the save. Null when it is the same file, the project is new, either
 /// file was pasted (it has no path to tell), or the agent is too old to say.
 /// </param>
+/// <param name="Remove">Containers over the number asked for of their service (<see cref="ProjectUpRequest.Scale"/>).</param>
 /// <param name="NotBuilt">Services with a build whose image is on the machine already and is not built again (<see cref="ProjectUpRequest.Build"/>). Null from an agent too old to be told which to build: it builds them all.</param>
 public sealed record ProjectPreview(
     string Name,
@@ -253,7 +279,8 @@ public sealed record ProjectPreview(
     IReadOnlyList<string>? Edited = null,
     IReadOnlyList<string>? Missing = null,
     string? FormerFile = null,
-    IReadOnlyList<string>? NotBuilt = null);
+    IReadOnlyList<string>? NotBuilt = null,
+    IReadOnlyList<string>? Remove = null);
 
 /// <summary>A project's save, or a build of its images, under way or over: <c>POST /api/v1/projects/up</c> and <c>/projects/build</c> answer it at once, <c>GET /api/v1/projects/jobs/{id}</c> as it goes.</summary>
 /// <param name="Step">What it is doing now, in words for the window that waits.</param>
@@ -292,7 +319,7 @@ public sealed record StoredProject(string Name, string File, string Folder, stri
 /// <param name="Service">Its service in the project's Compose file.</param>
 /// <param name="DependsOn">The services its own depends on, by the file kept with the project: it is not started when one of them did not start.</param>
 /// <param name="Taken">Its service is one the project was saved for: of the profiles and the services it was saved with. A start of the project starts these and leaves the others as they are.</param>
-public sealed record ProjectMember(string Id, string Name, string Service, bool Running, IReadOnlyList<string> DependsOn, bool Taken = true);
+public sealed record ProjectMember(string Id, string Name, string Service, bool Running, IReadOnlyList<string> DependsOn, bool Taken = true, int Number = 1);
 
 /// <summary>
 /// Answer of <c>GET /api/v1/projects/{name}/logs</c>: what the project's
@@ -311,11 +338,57 @@ public sealed record ProjectLogLine(string Container, string Service, string Tim
 /// <param name="Volumes">Remove the project's volumes too, and what they hold. Never assumed: the user is asked first.</param>
 /// <param name="Stop">Stop each container before it is removed, so what it runs ends as it should, and not killed (what is done when it is not said).</param>
 /// <param name="Timeout">With <paramref name="Stop"/>, the seconds each is given before it is killed; null for its own.</param>
-public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null);
+/// <param name="Services">Only the containers of these services, and nothing else of the project; none, all of it.</param>
+/// <param name="Images">The images of its services removed too: <c>local</c>, the ones built here with no name of their own, or <c>all</c>.</param>
+public sealed record ProjectDownRequest(bool Volumes = false, bool Stop = false, int? Timeout = null, IReadOnlyList<string>? Services = null, string Images = "");
+
+/// <summary>Body of <c>POST /api/v1/projects/run</c>: a container made from a service for one task, beside the project's own (<c>wslc-compose run</c>). Made, not started.</summary>
+/// <param name="File">The file, as for a plan.</param>
+/// <param name="Service">The service whose settings it takes.</param>
+/// <param name="Command">What it runs, word by word; none, the service's command.</param>
+/// <param name="Entrypoint">In place of the service's; null to leave it, empty for none.</param>
+/// <param name="Name">Its name; empty for one of its own.</param>
+/// <param name="ServicePorts">Publish the ports the service publishes, which it does not otherwise.</param>
+/// <param name="UseAliases">Answer to the service's names on its networks too.</param>
+/// <param name="Remove">Removed as soon as it ends.</param>
+/// <param name="Interactive">It can be typed to.</param>
+/// <param name="Terminal">It has a terminal.</param>
+public sealed record ProjectRunRequest(
+    ComposePlanRequest File,
+    string Service,
+    IReadOnlyList<string>? Command = null,
+    string? Entrypoint = null,
+    string Name = "",
+    IReadOnlyList<string>? Env = null,
+    IReadOnlyList<string>? Volumes = null,
+    IReadOnlyList<string>? Publish = null,
+    IReadOnlyList<string>? Labels = null,
+    IReadOnlyList<string>? CapAdd = null,
+    IReadOnlyList<string>? CapDrop = null,
+    string User = "",
+    string Workdir = "",
+    bool ServicePorts = false,
+    bool UseAliases = false,
+    bool Remove = false,
+    bool Interactive = true,
+    bool Terminal = false);
+
+/// <summary>The container a <c>run</c> made.</summary>
+public sealed record ProjectRunContainer(string Id, string Name);
+
+/// <summary>What a service's <c>develop.watch</c> asks for when files of the caller's change.</summary>
+/// <param name="Action"><c>sync</c>, <c>rebuild</c>, <c>restart</c>, <c>sync+restart</c> or <c>sync+exec</c>.</param>
+/// <param name="Path">The file or folder watched, as written.</param>
+/// <param name="Target">Where its files go in the container, for the ones that are copied.</param>
+/// <param name="Ignore">What is not watched, from <paramref name="Path"/>.</param>
+/// <param name="Include">What alone is watched, when it is not empty.</param>
+/// <param name="InitialSync">What is there is copied as the watch begins.</param>
+/// <param name="Exec">With <c>sync+exec</c>, what runs in the container after the copy.</param>
+public sealed record ComposeWatch(string Action, string Path, string Target, IReadOnlyList<string> Ignore, IReadOnlyList<string>? Include = null, bool InitialSync = false, AttachedStart? Exec = null);
 
 /// <summary>Answer of a verb on a whole project (<c>start</c>, <c>stop</c>, <c>restart</c>, <c>down</c>).</summary>
 /// <param name="Done">What the verb went through on: containers by name, and for a down <c>network NAME</c> and <c>volume NAME</c>.</param>
-public sealed record ProjectResult(string Name, IReadOnlyList<string> Done);
+public sealed record ProjectResult(string Name, IReadOnlyList<string> Done, IReadOnlyList<string>? Notes = null);
 
 /// <summary>One line of a Compose file and what the agent makes of it.</summary>
 /// <param name="Number">Its number in the file, from 1.</param>
@@ -353,7 +426,8 @@ public sealed record ComposeService(
     IReadOnlyList<ComposeDependency> DependsOn,
     ComposeBuild? Build,
     IReadOnlyList<string> Profiles,
-    bool Enabled);
+    bool Enabled,
+    IReadOnlyList<ComposeWatch>? Watch = null);
 
 /// <summary>A service another one waits for, and for what: <c>service_started</c>, <c>service_healthy</c> or <c>service_completed_successfully</c>.</summary>
 public sealed record ComposeDependency(string Service, string Condition)

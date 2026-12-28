@@ -95,6 +95,7 @@ public sealed class ComposeUpTests(WebApplicationFactory<Program> factory) : ICl
         Assert.True(ProjectRunner.Forced(named, "web"));
         Assert.False(ProjectRunner.Forced(named, "db"));
         Assert.False(ProjectRunner.Forced(named with { ForceRecreate = false }, "web"));
+        Assert.True(ProjectRunner.Forced(named with { ForceRecreate = false, RecreateDependencies = true }, "db"));
     }
 
     [Fact]

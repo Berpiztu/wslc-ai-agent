@@ -79,9 +79,13 @@ public sealed partial class ContainerService(
     }
 
     /// <summary><c>wslc container start</c>; a project's container is not started while a service its own depends on is not running (409).</summary>
-    public async Task StartAsync(string container, CancellationToken cancellationToken = default)
+    public async Task StartAsync(string container, CancellationToken cancellationToken = default, bool alone = false)
     {
-        await RequireDependenciesAsync(container, cancellationToken);
+        if (!alone)
+        {
+            await RequireDependenciesAsync(container, cancellationToken);
+        }
+
         await StartedAsync(container, () => wslc.RunAsync(["container", "start", WslcArgs.Require(container, "container")], cancellationToken: cancellationToken));
         policies.SetDesired(container, RestartPolicyInfo.Running);
     }
@@ -147,15 +151,36 @@ public sealed partial class ContainerService(
         await StartedAsync(container, () => restarter.RestartAsync(container, cancellationToken, timeout));
     }
 
-    public async Task KillAsync(string container, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> ProcessesAsync(string container, CancellationToken cancellationToken = default)
     {
-        await wslc.RunAsync(["container", "kill", WslcArgs.Require(container, "container")], cancellationToken: cancellationToken);
-        policies.SetDesired(container, RestartPolicyInfo.Stopped);
+        var inspected = await InspectAsync(WslcArgs.Require(container, "container"), cancellationToken);
+        if (!inspected.IsRunning)
+        {
+            throw new InvalidOperationException($"Container {inspected.Name} is not running.");
+        }
+
+        // A process says its container in its control group, by the container's whole id.
+        var script = $"p=$(grep -ls {inspected.Id} /proc/[0-9]*/cgroup | cut -d/ -f3 | tr '\\n' ,); [ -z \"$p\" ] || ps -f -p \"${{p%,}}\"";
+        var result = await wslc.RunAsync(["system", "session", "run", "sh", "-c", script], cancellationToken: cancellationToken);
+        return [.. result.Stdout.Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0)];
     }
 
-    public async Task RemoveAsync(string container, bool force = false, CancellationToken cancellationToken = default)
+    public async Task KillAsync(string container, CancellationToken cancellationToken = default, string signal = "")
     {
-        var args = new List<string> { "container", "rm" }.Flag("--force", force);
+        var args = new List<string> { "container", "kill" }.Option("--signal", signal);
+        args.Add(WslcArgs.Require(container, "container"));
+        await wslc.RunAsync(args, cancellationToken: cancellationToken);
+
+        // Another signal than the one that ends it is a word to what it runs, which may well go on.
+        if (signal.Trim().ToUpperInvariant() is "" or "KILL" or "SIGKILL" or "9")
+        {
+            policies.SetDesired(container, RestartPolicyInfo.Stopped);
+        }
+    }
+
+    public async Task RemoveAsync(string container, bool force = false, CancellationToken cancellationToken = default, bool volumes = false)
+    {
+        var args = new List<string> { "container", "rm" }.Flag("--force", force).Flag("--volumes", volumes);
         args.Add(WslcArgs.Require(container, "container"));
         await wslc.RunAsync(args, cancellationToken: cancellationToken);
         policies.Remove(container);
@@ -590,6 +615,7 @@ public sealed partial class ContainerService(
             MemPercent = row.GetString("MemPerc"),
             DiskIo = row.GetString("BlockIO"),
             NetIo = row.GetString("NetIO"),
+            Pids = row.GetString("PIDs"),
             DiskIoBytes = diskRead + diskWrite,
             NetIoBytes = received + sent,
         };
@@ -637,6 +663,8 @@ public sealed partial class ContainerService(
             Platform: platform,
             Project: project,
             Service: service,
+            OneOff: ProjectLabels.OneOffOf(labels),
+            Number: ProjectLabels.NumberOf(labels),
             ImageVersion: ImageVersionLabel().Match(labels).Groups["value"].Value.Trim());
     }
 

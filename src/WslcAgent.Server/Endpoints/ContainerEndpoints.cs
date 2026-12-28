@@ -89,7 +89,32 @@ public static class ContainerEndpoints
         MapLifecycle(group, "start", (s, id, ct) => s.StartAsync(id, ct));
         MapStopping(group, "stop", (s, id, timeout, ct) => s.StopAsync(id, ct, timeout));
         MapStopping(group, "restart", (s, id, timeout, ct) => s.RestartAsync(id, ct, timeout));
-        MapLifecycle(group, "kill", (s, id, ct) => s.KillAsync(id, ct));
+        group.MapPost("/{container}/kill", async Task<NoContent> (string container, IContainerService containers, string signal = "", CancellationToken ct = default) =>
+            {
+                await containers.KillAsync(container, ct, signal);
+                return TypedResults.NoContent();
+            })
+            .WithName("KillContainer");
+
+        group.MapGet("/{container}/processes", (string container, IContainerService containers, CancellationToken ct) => containers.ProcessesAsync(container, ct))
+            .WithName("ContainerProcesses");
+
+        // What it holds as a tar archive, and an archive into it: a caller's copies, from any machine.
+        group.MapGet("/{container}/archive", async (string container, string path, ContainerArchives archives, bool followLink = false, CancellationToken ct = default) =>
+                TypedResults.Stream(await archives.ReadAsync(container, path, followLink, ct), "application/x-tar"))
+            .WithName("ReadContainerArchive");
+
+        group.MapPut("/{container}/archive", async Task<NoContent> (string container, string path, HttpRequest request, ContainerArchives archives, string name = "", CancellationToken ct = default) =>
+            {
+                await archives.WriteAsync(container, path, name, request.Body, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("WriteContainerArchive")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.DisableRequestSizeLimitAttribute());
+
+        group.MapGet("/{container}/export", async (string container, ContainerArchives archives, CancellationToken ct) =>
+                TypedResults.Stream(await archives.ExportAsync(container, ct), "application/x-tar"))
+            .WithName("ExportContainerFilesystem");
 
         group.MapGet("/{container}/details", (string container, IContainerService containers, CancellationToken ct) => containers.DetailsAsync(container, ct))
             .WithName("ContainerDetails");
@@ -158,9 +183,9 @@ public static class ContainerEndpoints
                 containers.SetRestartPolicyAsync(container, request.Policy, ct))
             .WithName("SetRestartPolicy");
 
-        group.MapDelete("/{container}", async Task<NoContent> (string container, IContainerService containers, bool force = false, CancellationToken ct = default) =>
+        group.MapDelete("/{container}", async Task<NoContent> (string container, IContainerService containers, bool force = false, bool volumes = false, CancellationToken ct = default) =>
             {
-                await containers.RemoveAsync(container, force, ct);
+                await containers.RemoveAsync(container, force, ct, volumes);
                 return TypedResults.NoContent();
             })
             .WithName("RemoveContainer");
@@ -196,18 +221,11 @@ public static class ContainerEndpoints
             .WithName("ContainerExecStream");
 
         // A command with its caller's own terminal or streams, and its exit code: the protocol is AttachedSocket's.
-        group.Map("/{container}/exec/attach", async (HttpContext http, string container, AttachedCommands commands) =>
-            {
-                if (!http.WebSockets.IsWebSocketRequest)
-                {
-                    return Results.Problem("This endpoint is a WebSocket.", statusCode: StatusCodes.Status400BadRequest, title: "Not a WebSocket request");
-                }
+        MapAttached(group, "/{container}/exec/attach", "AttachContainerExec", (commands, socket, container, ct) => commands.ExecAsync(socket, container, ct));
 
-                using var socket = await http.WebSockets.AcceptWebSocketAsync();
-                await commands.ExecAsync(socket, container, http.RequestAborted);
-                return Results.Empty;
-            })
-            .WithName("AttachContainerExec");
+        // The same for what a container runs itself: one that is running, or one made and not started yet.
+        MapAttached(group, "/{container}/attach", "AttachContainer", (commands, socket, container, ct) => commands.AttachAsync(socket, container, ct));
+        MapAttached(group, "/{container}/start/attach", "StartContainerAttached", (commands, socket, container, ct) => commands.StartAsync(socket, container, ct));
 
         // A window on the agent's desktop: only for someone sitting at it.
         group.MapPost("/{container}/open-terminal", async Task<Results<Ok<NativeTerminalResult>, ProblemHttpResult>> (
@@ -468,6 +486,22 @@ public static class ContainerEndpoints
     }
 
     /// <summary><c>POST /containers/{container}/{verb}</c> → 204; failures surface as problem details.</summary>
+    private static void MapAttached(RouteGroupBuilder group, string path, string name, Func<AttachedCommands, System.Net.WebSockets.WebSocket, string, CancellationToken, Task> serve)
+    {
+        group.Map(path, async (HttpContext http, string container, AttachedCommands commands) =>
+            {
+                if (!http.WebSockets.IsWebSocketRequest)
+                {
+                    return Results.Problem("This endpoint is a WebSocket.", statusCode: StatusCodes.Status400BadRequest, title: "Not a WebSocket request");
+                }
+
+                using var socket = await http.WebSockets.AcceptWebSocketAsync();
+                await serve(commands, socket, container, http.RequestAborted);
+                return Results.Empty;
+            })
+            .WithName(name);
+    }
+
     /// <summary>A verb that stops the container, with the seconds it is given before it is killed (<c>?timeout=</c>).</summary>
     private static void MapStopping(RouteGroupBuilder group, string verb, Func<IContainerService, string, int?, CancellationToken, Task> action)
     {

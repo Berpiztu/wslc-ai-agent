@@ -1,0 +1,114 @@
+name: demo
+services:
+  db:
+    image: db
+    networks:
+      default: null
+    privileged: true
+  web:
+    profiles:
+      - p
+    develop:
+      watch:
+        - path: C:\demo\src
+          action: sync
+          target: /src
+          ignore:
+            - x
+    restart: always
+    cap_add:
+      - NET_ADMIN
+    cpus: 1.5
+    command:
+      - serve
+      - --port
+      - "80"
+    dns:
+      - 1.1.1.1
+    entrypoint:
+      - /e
+      - x y
+    environment:
+      A: "1"
+      B: null
+      E: "5"
+    extra_hosts:
+      - a=1.2.3.4
+    image: nginx:1
+    labels:
+      k: v
+    mem_limit: "536870912"
+    networks:
+      default: null
+      front: null
+    shm_size: "67108864"
+    stop_grace_period: 1m30s
+    tmpfs:
+      - /tmp
+    ulimits:
+      nofile: 100
+      nproc:
+        soft: 1
+        hard: 2
+    volumes:
+      - type: bind
+        source: C:\demo\src
+        target: /src
+        read_only: true
+        bind: {}
+      - type: volume
+        source: data
+        target: /data
+        volume: {}
+      - type: volume
+        target: /anon
+        volume: {}
+    build:
+      context: C:\demo\app
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_started
+        required: true
+    expose:
+      - "99"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -f x
+      interval: 1m30s
+      retries: 3
+    ports:
+      - mode: ingress
+        target: 80
+        published: "8080"
+        protocol: tcp
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 81
+        published: "81"
+        protocol: udp
+      - mode: ingress
+        target: 90
+        protocol: tcp
+      - mode: ingress
+        target: 7000
+        published: "7000"
+        protocol: tcp
+      - mode: ingress
+        target: 7001
+        published: "7001"
+        protocol: tcp
+networks:
+  default:
+    name: demo_default
+  front:
+    name: demo_front
+volumes:
+  data:
+    name: demo_data
+    driver: local
+    driver_opts:
+      o: size=1
+x-any:
+  a: 1
