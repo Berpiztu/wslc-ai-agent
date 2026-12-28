@@ -25,8 +25,8 @@ internal static class HelpText
           stop      Stop the project's containers.
           restart   Restart the project's containers that are running.
           logs      Show what the project's containers wrote, as one log; -f to follow it.
-          ps        List the project's containers.
-          ls        List the projects.
+          ps        List the project's containers that are running; -a, all of them.
+          ls        List the projects with a container running; -a, all of them.
           version   The version of wslc-compose and of the agent it talks to.
 
         Options:
@@ -51,8 +51,13 @@ internal static class HelpText
         Of 'up':
           -d, --detach                 Come back once the containers are up. Without it, up stays and shows their
                                        logs as they are written; Ctrl+C then stops them.
-              --build                  Taken and not needed: up always builds the images of the services that
-                                       have a build, from the cache where nothing changed.
+              --build                  Build the images of the services that have a build, from the cache where
+                                       nothing changed. Without it, only the ones that are not there: after a
+                                       change in the sources, up --build.
+              --no-build               Build none; an image that is not there stops the up.
+              --attach SERVICE         Show the logs of that service alone; may be given several times.
+              --no-attach SERVICE      Do not show the logs of that one; may be given several times.
+              --attach-dependencies    With services named, show the logs of the ones they depend on too.
               --no-start               Create the containers and leave them stopped.
               --remove-orphans         Remove the project's containers whose service the file no longer has.
           -y, --yes                    Answer yes to what up asks: whether this file is to replace another one
@@ -75,6 +80,7 @@ internal static class HelpText
                                        Print that list of the file's instead of the file, a name a line.
 
         Of 'ps' and 'ls':
+          -a, --all                    The stopped ones too.
           -q, --quiet                  The containers' ids (ps) or the projects' names (ls), one a line.
               --services               The services that have a container (ps).
               --format table|json      As a table, or as JSON.

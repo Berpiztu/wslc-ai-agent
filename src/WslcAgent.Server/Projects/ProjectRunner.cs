@@ -65,6 +65,7 @@ public sealed class ProjectRunner(
         var plan = await projects.PlanAsync(request.File, cancellationToken);
         var state = await StateAsync(plan, cancellationToken);
         var services = plan.Services.Where(service => service.Enabled).ToList();
+        var builds = await ToBuildAsync(services, request.Build, cancellationToken);
         var notes = new List<string>();
         var images = await PatchesAsync(plan, (_, text) => notes.Add(text), settle: false, cancellationToken);
 
@@ -88,7 +89,7 @@ public sealed class ProjectRunner(
             Orphans(state, plan).Select(orphan => orphan.Name).ToList(),
             plan.Networks.Where(network => !network.External && !state.Networks.Contains(network.Name)).Select(network => network.Name).ToList(),
             plan.Volumes.Where(volume => !volume.External && !state.Volumes.Contains(volume.Name)).Select(volume => volume.Name).ToList(),
-            services.Where(service => service.Build is not null).Select(service => service.Launch.Image).ToList(),
+            builds.Select(service => service.Launch.Image).ToList(),
             plan.Unsupported,
             [.. plan.Warnings, .. notes],
             // The mark of what it was made from is written by a save and by nothing else: a container
@@ -99,7 +100,44 @@ public sealed class ProjectRunner(
                 .. plan.Networks.Where(network => network.External && !state.Networks.Contains(network.Name)).Select(network => $"network {network.Name}"),
                 .. plan.Volumes.Where(volume => volume.External && !state.Volumes.Contains(volume.Name)).Select(volume => $"volume {volume.Name}"),
             ],
-            FormerFile(plan, request.File));
+            FormerFile(plan, request.File),
+            services.Where(service => service.Build is not null).Except(builds).Select(service => service.Name).ToList());
+    }
+
+    /// <summary>
+    /// The services whose image a save builds, of those with a <c>build</c>,
+    /// as it was asked (<see cref="ProjectUpRequest.Build"/>). Asked to build
+    /// none, an image that is not on the machine refuses the save: its
+    /// service has nothing to run.
+    /// </summary>
+    private async Task<List<ComposeService>> ToBuildAsync(IEnumerable<ComposeService> services, string asked, CancellationToken cancellationToken)
+    {
+        if (asked is not (ProjectUpRequest.BuildAll or ProjectUpRequest.BuildMissing or ProjectUpRequest.BuildNone))
+        {
+            throw new ArgumentException($"build is '{ProjectUpRequest.BuildMissing}', '{ProjectUpRequest.BuildNone}' or left out, not '{asked}'.");
+        }
+
+        var built = services.Where(service => service.Build is not null).ToList();
+        if (asked == ProjectUpRequest.BuildAll)
+        {
+            return built;
+        }
+
+        var absent = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var image in built.Select(service => service.Launch.Image).Distinct(StringComparer.Ordinal))
+        {
+            if (await IdAsync(image, cancellationToken) is not { Length: > 0 })
+            {
+                absent.Add(image);
+            }
+        }
+
+        if (asked == ProjectUpRequest.BuildNone && absent.Count > 0)
+        {
+            throw new InvalidOperationException($"Not on this machine, and asked not to build: {string.Join(", ", absent)}. Nothing was done.");
+        }
+
+        return built.Where(service => absent.Contains(service.Launch.Image)).ToList();
     }
 
     /// <summary>
@@ -286,7 +324,7 @@ public sealed class ProjectRunner(
         var services = plan.Services.Where(service => service.Enabled).ToList();
         var newNetworks = plan.Networks.Where(network => !state.Networks.Contains(network.Name)).ToList();
         var newVolumes = plan.Volumes.Where(volume => !state.Volumes.Contains(volume.Name)).ToList();
-        var builds = services.Where(service => service.Build is not null).ToList();
+        var builds = await ToBuildAsync(services, request.Build, stop);
         var orphans = request.RemoveOrphans ? Orphans(state, plan) : new List<Existing>();
         job.Expect(newNetworks.Count + newVolumes.Count + builds.Count + services.Count + orphans.Count);
 

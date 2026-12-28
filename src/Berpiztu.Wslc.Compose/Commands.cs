@@ -237,10 +237,17 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
             Terminal.Warning(doubt);
         }
 
+        var attached = AttachedServices.Of(arguments, plan);
+
         // An up brings services up beside the ones the project already has: what it takes is added
         // to what the project is kept with, so `up web` and then `up` leave it kept with both.
-        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart), RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true);
+        var up = new ProjectUpRequest(request, Start: !arguments.Has(Arguments.NoStart), RemoveOrphans: arguments.Has(Arguments.RemoveOrphans), AddServices: true, Build: WhatToBuild);
         var preview = await Api.PreviewProjectAsync(up, Stop);
+        if (up.Build != ProjectUpRequest.BuildAll && preview.NotBuilt is null && Built(plan).Count > 0)
+        {
+            throw new CommandFailed($"The agent at {agent.Address} is older than this wslc-compose and builds every image at every up. Update the agent, or say --build to have them built.");
+        }
+
         if (preview.FormerFile is { } former)
         {
             if (!Replaces(preview, former))
@@ -260,6 +267,11 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         if (preview.Orphans.Count > 0 && !up.RemoveOrphans)
         {
             Terminal.Warning($"{preview.Name} has containers whose service the file no longer has ({string.Join(", ", preview.Orphans)}). --remove-orphans removes them.");
+        }
+
+        foreach (var service in preview.NotBuilt ?? [])
+        {
+            Terminal.Aside($"{service}: image already there, not built.{(arguments.Has(Arguments.NoBuild) ? "" : " --build builds it again.")}");
         }
 
         if (DryRun(
@@ -290,22 +302,29 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         }
 
         return ended == Program.Ok || (await TakenAsync(preview.Name, whole: false)).Any(member => member.Running)
-            ? await AttachedAsync(preview.Name, began, ended)
+            ? await AttachedAsync(preview.Name, attached, began, ended)
             : ended;
     }
 
+    /// <summary>The images an up builds: the ones that are not there, every one with <c>--build</c>, none with <c>--no-build</c>.</summary>
+    private string WhatToBuild =>
+        arguments.Has(Arguments.BuildImages) ? ProjectUpRequest.BuildAll
+        : arguments.Has(Arguments.NoBuild) ? ProjectUpRequest.BuildNone
+        : ProjectUpRequest.BuildMissing;
+
     /// <summary>
-    /// An up that was not detached: the logs of the services it brought up,
-    /// from the moment it began and as they are written, until they have all
-    /// ended or Ctrl+C, which stops them, as it does under Compose (a second
-    /// one leaves them as they are and comes back). <paramref name="ended"/>
+    /// An up that was not detached: the logs of the services it brought up
+    /// (<paramref name="attached"/>, <see cref="AttachedServices"/>), from the
+    /// moment it began and as they are written, until they have all ended or
+    /// Ctrl+C, which stops them, as it does under Compose (a second one
+    /// leaves them as they are and comes back). <paramref name="ended"/>
     /// is how the up itself went, which is how the command ends when the
     /// containers end by themselves: an up that left one of them down is
     /// still a failure after the others have been watched.
     /// </summary>
-    private async Task<int> AttachedAsync(string project, string since, int ended)
+    private async Task<int> AttachedAsync(string project, IReadOnlyList<string>? attached, string since, int ended)
     {
-        var stream = await StreamAsync(project, whole: false);
+        var stream = Stream(project, attached, await Api.GetProjectContainersAsync(project, Stop));
         Terminal.Aside(ended == Program.Ok
             ? "Attached to the logs. Ctrl+C stops the containers; up -d comes back at once and leaves them running."
             : "Not all of them came up. Attached to the logs of the ones that did. Ctrl+C stops them.");
@@ -351,11 +370,11 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         return [.. members.Where(member => arguments.Services.Count == 0 || arguments.Services.Contains(member.Service, StringComparer.Ordinal))];
     }
 
-    /// <summary>The logs of those containers, ready to be read: each line said by its container unless asked otherwise, in a column as wide as the longest name.</summary>
-    private async Task<ProjectLogStream> StreamAsync(string project, bool whole = true)
+    /// <summary>The logs of the services given, ready to be read: each line said by its container unless asked otherwise, in a column as wide as the longest name.</summary>
+    private ProjectLogStream Stream(string project, IReadOnlyList<string>? services, IEnumerable<ProjectMember> members)
     {
-        var stream = new ProjectLogStream(Api, project, arguments.Services, prefix: !arguments.Has(Arguments.NoLogPrefix), timestamps: arguments.Has(Arguments.Timestamps));
-        stream.Names((await TakenAsync(project, whole)).Select(member => member.Name));
+        var stream = new ProjectLogStream(Api, project, services, prefix: !arguments.Has(Arguments.NoLogPrefix), timestamps: arguments.Has(Arguments.Timestamps));
+        stream.Names(members.Where(member => services is { Count: 0 } || services?.Contains(member.Service, StringComparer.Ordinal) == true).Select(member => member.Name));
         return stream;
     }
 
@@ -367,7 +386,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> LogsAsync()
     {
         var project = await _file.ProjectNameAsync(Stop);
-        var stream = await StreamAsync(project);
+        var stream = Stream(project, arguments.Services, await TakenAsync(project));
         await stream.ReadAsync(arguments.Tail, Stop, arguments.Since);
         if (arguments.Has(Arguments.Follow))
         {
@@ -452,12 +471,15 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
         }
     }
 
+    /// <summary>Whether a list shows the container: the ones that are up, and with <c>--all</c> every one. One paused or being restarted is up, as Compose counts it.</summary>
+    private bool IsListed(ContainerSummary container) => arguments.Has(Arguments.All) || container.State is "running" or "paused" or "restarting";
+
     private async Task<int> PsAsync()
     {
         const int Status = 3;
         var project = await _file.ProjectNameAsync(Stop);
         var containers = (await Api.GetContainersAsync(cancellationToken: Stop)).Containers
-            .Where(container => container.Project == project)
+            .Where(container => container.Project == project && IsListed(container))
             .OrderBy(container => container.Service, StringComparer.Ordinal)
             .ThenBy(container => container.Name, StringComparer.Ordinal)
             .ToList();
@@ -510,7 +532,8 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     }
 
     /// <summary>
-    /// The projects, each with how many of its containers are in each state,
+    /// The projects with a container that is up, or all of them with
+    /// <c>--all</c>, each with how many of the containers listed are in each state,
     /// the running ones first: green with all of them running, grey with
     /// none, yellow with some, as the line round a project is on the page.
     /// </summary>
@@ -518,7 +541,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     {
         const int Status = 1;
         var projects = (await Api.GetContainersAsync(cancellationToken: Stop)).Containers
-            .Where(container => container.Project.Length > 0)
+            .Where(container => container.Project.Length > 0 && IsListed(container))
             .GroupBy(container => container.Project, StringComparer.Ordinal)
             .OrderBy(project => project.Key, StringComparer.Ordinal)
             .ToList();

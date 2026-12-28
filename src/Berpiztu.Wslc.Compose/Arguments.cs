@@ -35,6 +35,12 @@ internal sealed class Arguments
     public const string Timestamps = "timestamps";
     public const string NoLogPrefix = "no-log-prefix";
     public const string Yes = "yes";
+    public const string All = "all";
+    public const string BuildImages = "build";
+    public const string NoBuild = "no-build";
+    public const string Attach = "attach";
+    public const string NoAttach = "no-attach";
+    public const string AttachDependencies = "attach-dependencies";
 
     public const string FileOption = "file";
     public const string ProjectOption = "project-name";
@@ -161,6 +167,23 @@ internal sealed class Arguments
         if (Values(FileOption).Count > 1)
         {
             throw new UsageException("One Compose file at a time: several are not merged yet.");
+        }
+
+        if (Command == "up")
+        {
+            NotTogether(BuildImages, NoBuild);
+            NotTogether(Attach, AttachDependencies);
+            NotTogether(Detach, Attach);
+            NotTogether(Detach, AttachDependencies);
+        }
+    }
+
+    /// <summary>Two options that ask for opposite things, refused as Compose refuses them.</summary>
+    private void NotTogether(string one, string other)
+    {
+        if (Given.Contains(one) && Given.Contains(other))
+        {
+            throw new UsageException($"--{one} and --{other} do not go together.");
         }
     }
 
