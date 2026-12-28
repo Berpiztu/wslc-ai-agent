@@ -46,21 +46,22 @@ public sealed partial class ContainerService(
     private static readonly string[] HelperPrefixes = [FilesHelpers.ImagePrefix, FilesHelpers.VolumePrefix, RehearsalPrefix, Images.ImageSecurity.CheckPrefix, "wslc-dash-files-", "wslc-dash-volfiles-"];
     private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(60);
 
-    public async Task<ContainerListResponse> ListAsync(bool all, bool helpers = false, CancellationToken cancellationToken = default)
+    public async Task<ContainerListResponse> ListAsync(bool all, bool helpers = false, CancellationToken cancellationToken = default, bool stats = true)
     {
+        var reading = gaps.Reading();
         var listTask = wslc.RunAsync(Scoped(["container", "list"], all), cancellationToken: cancellationToken);
-        var statsTask = StatsAsync(all, cancellationToken);
+        var statsTask = stats ? StatsAsync(all, cancellationToken) : Task.FromResult<IReadOnlyList<JsonElement>>([]);
         await Task.WhenAll(listTask, statsTask);
 
-        var stats = statsTask.Result;
-        var rows = WslcJson.ParseRows(listTask.Result.Stdout).Select(row => WithStats(ToSummary(row), stats)).ToList();
+        var measured = statsTask.Result;
+        var rows = WslcJson.ParseRows(listTask.Result.Stdout).Select(row => WithStats(ToSummary(row), measured)).ToList();
         // Every read is the registry's too: a list of every container is the
         // whole of them, so it also says which are gone; the agent's own
         // helpers are not the user's and are never entered.
         var owned = rows.Where(c => !IsHelper(c.Name)).ToList();
         var uids = registry.Reconcile(Resources.ResourceRegistry.Container, [.. owned.Select(c => (c.Id, c.Name))], complete: all);
         var containers = recreations.Overlay([.. (helpers ? rows : owned).Select(c => c with { Uid = uids.GetValueOrDefault(c.Id) })], complete: all);
-        var annotated = await gaps.AnnotateAsync(imageMarks.AnnotateContainers(failures.Annotate(updates.Annotate(publications.Annotate(policies.Annotate(containers))))), complete: all, cancellationToken);
+        var annotated = await gaps.AnnotateAsync(imageMarks.AnnotateContainers(failures.Annotate(updates.Annotate(publications.Annotate(policies.Annotate(containers))))), complete: all, cancellationToken, reading);
         // Being backed up or restored, as a patch or an update says it: every view of a container shows it turning.
         annotated = backupMarks?.Annotate(annotated) ?? annotated;
         // The version an image says only in its variables (REDIS_VERSION), for a container whose labels said none.
@@ -214,6 +215,9 @@ public sealed partial class ContainerService(
         // the registry — the uid a dashboard card points at — is held through
         // it, and given the new container at the end, whatever its name.
         registry.Hold(snapshot.Id);
+        // Nor does it to its project: what a list lacks of it meanwhile is not a gap.
+        var project = ProjectLabels.Split(snapshot.Form.Project).Project;
+        gaps.Hold(project);
         // Its row stays in the list, saying so, until the recreate is over
         // (ContainerRecreations); every client is told at both ends, since
         // wslc announces neither the remove nor a create that does not start.
@@ -229,6 +233,7 @@ public sealed partial class ContainerService(
         finally
         {
             recreations.End(snapshot.Id);
+            gaps.Release(project);
             registry.Release(snapshot.Id);
             events.Publish(new ChangeNotice([ChangeNotice.Container]));
         }

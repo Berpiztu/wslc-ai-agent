@@ -20,7 +20,7 @@ internal sealed class ServiceWait(WslcAgentApi api, CancellationToken stop)
         var services = plan.Services.Where(service => service.Enabled).ToList();
         while (true)
         {
-            var containers = (await api.GetContainersAsync(cancellationToken: stop)).Containers.Where(container => container.Project == project).ToList();
+            var containers = (await api.GetContainersAsync(cancellationToken: stop, stats: false)).Containers.Where(container => container.Project == project).ToList();
             var waiting = services
                 .Where(service => !IsReady(containers.FirstOrDefault(container => container.Service == service.Name), service.Launch.HealthCmd.Length > 0, Ends(plan, service.Name)))
                 .Select(service => service.Name)

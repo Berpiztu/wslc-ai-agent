@@ -5,8 +5,8 @@ namespace WslcAgent.Mcp;
 /// <summary>Container operations the MCP tools need from the host. Implemented by the server.</summary>
 public interface IContainerService
 {
-    /// <summary>Containers on the selected session (running only unless <paramref name="all"/>) with their stats and the aggregate; the agent's temporary Files helper containers only with <paramref name="helpers"/>.</summary>
-    Task<ContainerListResponse> ListAsync(bool all, bool helpers = false, CancellationToken cancellationToken = default);
+    /// <summary>Containers on the selected session (running only unless <paramref name="all"/>) with their stats and the aggregate; the agent's temporary Files helper containers only with <paramref name="helpers"/>. Without <paramref name="stats"/> nothing is measured: <c>wslc</c> takes two seconds to, and has every other command wait meanwhile.</summary>
+    Task<ContainerListResponse> ListAsync(bool all, bool helpers = false, CancellationToken cancellationToken = default, bool stats = true);
 
     /// <summary><c>wslc container start</c>. <paramref name="container"/> is a name or id.</summary>
     Task StartAsync(string container, CancellationToken cancellationToken = default);

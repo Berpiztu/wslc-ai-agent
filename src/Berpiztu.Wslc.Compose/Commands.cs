@@ -500,7 +500,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     {
         const int Status = 3;
         var project = await _file.ProjectNameAsync(Stop);
-        var containers = (await Api.GetContainersAsync(cancellationToken: Stop)).Containers
+        var containers = (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers
             .Where(container => container.Project == project && IsListed(container))
             .OrderBy(container => container.Service, StringComparer.Ordinal)
             .ThenBy(container => container.Name, StringComparer.Ordinal)
@@ -562,7 +562,7 @@ internal sealed partial class Commands(AgentConnection agent, Arguments argument
     private async Task<int> LsAsync()
     {
         const int Status = 1;
-        var projects = (await Api.GetContainersAsync(cancellationToken: Stop)).Containers
+        var projects = (await Api.GetContainersAsync(cancellationToken: Stop, stats: false)).Containers
             .Where(container => container.Project.Length > 0 && IsListed(container))
             .GroupBy(container => container.Project, StringComparer.Ordinal)
             .OrderBy(project => project.Key, StringComparer.Ordinal)

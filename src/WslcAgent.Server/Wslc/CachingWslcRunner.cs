@@ -12,7 +12,7 @@ namespace WslcAgent.Server.Wslc;
 /// a Files listing of 90 ms took 1.7 s behind one).
 /// <list type="bullet">
 /// <item>A read younger than <see cref="WslcOptions.ReadCacheSeconds"/> is served from memory.</item>
-/// <item>Identical reads at the same time share one launch, which none of them can cancel for the others.</item>
+/// <item>Identical reads at the same time share one launch, which none of them can cancel for the others; a <c>list</c> does not join one launched before the last change.</item>
 /// <item><c>stats</c> is served stale for up to <see cref="StaleWindows"/> windows while it refreshes behind.</item>
 /// <item>A <c>stats</c> with a row cut short is not kept: the next read asks again.</item>
 /// <item>Any command that may change state clears the cache, whether it worked or not: a failed start or rm may have changed things half-way.</item>
@@ -39,7 +39,7 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
     private static readonly HashSet<string> ResourceVerbs = ["image", "images", "network", "volume", "session", "system", "container"];
 
     private readonly Dictionary<string, (long At, WslcResult Result)> _cache = [];
-    private readonly Dictionary<string, Task<WslcResult>> _inflight = [];
+    private readonly Dictionary<string, (Task<WslcResult> Launch, long Generation)> _inflight = [];
     private readonly Lock _gate = new();
 
     /// <summary>Raised by every clearing: a read that started before a change does not store what it read.</summary>
@@ -194,33 +194,33 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
                     _stale++;
                     if (!_inflight.ContainsKey(key))
                     {
-                        _ = RefreshBehindAsync(Shared(key, args, session));
+                        _ = RefreshBehindAsync(Shared(key, args, session, mayBeStale));
                     }
 
                     return hit.Result;
                 }
             }
 
-            shared = Shared(key, args, session);
+            shared = Shared(key, args, session, mayBeStale);
         }
 
         // Only this caller stops waiting: the launch goes on for the others.
         return await shared.WaitAsync(cancellationToken);
     }
 
-    /// <summary>The launch already under way for this read, or a new one. Called under the gate.</summary>
-    private Task<WslcResult> Shared(string key, IReadOnlyList<string> args, string? session)
+    /// <summary>The launch already under way for this read, or a new one: one begun before the last change may not have it, which only a read that may be stale takes. Called under the gate.</summary>
+    private Task<WslcResult> Shared(string key, IReadOnlyList<string> args, string? session, bool mayBeStale)
     {
-        if (_inflight.TryGetValue(key, out var running))
+        if (_inflight.TryGetValue(key, out var running) && (mayBeStale || running.Generation == _generation))
         {
             _shared++;
-            return running;
+            return running.Launch;
         }
 
         _misses++;
         var generation = _generation;
         var launch = Task.Run(() => LaunchAsync(key, args, session, generation));
-        _inflight[key] = launch;
+        _inflight[key] = (launch, generation);
         return launch;
     }
 
@@ -244,7 +244,11 @@ public sealed class CachingWslcRunner(IWslcRunner inner, ISelectedSession select
         {
             lock (_gate)
             {
-                _inflight.Remove(key);
+                // A later launch may have taken its place.
+                if (_inflight.TryGetValue(key, out var running) && running.Generation == generation)
+                {
+                    _inflight.Remove(key);
+                }
             }
         }
     }

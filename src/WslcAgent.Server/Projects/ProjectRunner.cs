@@ -740,7 +740,7 @@ public sealed class ProjectRunner(
             var healthShownBy = DateTimeOffset.UtcNow + HealthShownWithin;
             while (true)
             {
-                var row = (await containers.ListAsync(all: true, cancellationToken: stop)).Containers.FirstOrDefault(container => container.Name == other.Launch.Name);
+                var row = (await containers.ListAsync(all: true, cancellationToken: stop, stats: false)).Containers.FirstOrDefault(container => container.Name == other.Launch.Name);
                 if (DependencyMet(row, healthy, DateTimeOffset.UtcNow > healthShownBy, service.Launch.Name))
                 {
                     break;

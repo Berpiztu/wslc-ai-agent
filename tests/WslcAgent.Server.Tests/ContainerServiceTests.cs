@@ -119,6 +119,17 @@ public sealed class ContainerServiceTests
     }
 
     [Fact]
+    public async Task A_list_without_stats_measures_nothing()
+    {
+        var runner = ScriptedAll();
+
+        var response = await Service(runner).ListAsync(all: true, stats: false);
+
+        Assert.Equal(2, response.Containers.Count);
+        Assert.DoesNotContain(runner.Calls, call => call.Contains("stats"));
+    }
+
+    [Fact]
     public async Task The_time_to_stop_is_given_to_wslc_only_when_it_is_said()
     {
         var runner = new FakeWslcRunner().Answer("container stop web", "").Answer("container stop -t 0 web", "").Answer("container restart -t 60 web", "");

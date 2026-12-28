@@ -493,8 +493,9 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
 
     // Containers
 
-    public async Task<ContainerListResponse> GetContainersAsync(bool all = true, bool helpers = false, CancellationToken cancellationToken = default) =>
-        await http.GetFromJsonAsync<ContainerListResponse>($"api/v1/containers?all={Flag(all)}&helpers={Flag(helpers)}", cancellationToken)
+    /// <param name="stats">False for a caller that shows no CPU nor memory: the answer comes without waiting for them to be measured.</param>
+    public async Task<ContainerListResponse> GetContainersAsync(bool all = true, bool helpers = false, CancellationToken cancellationToken = default, bool stats = true) =>
+        await http.GetFromJsonAsync<ContainerListResponse>($"api/v1/containers?all={Flag(all)}&helpers={Flag(helpers)}&stats={Flag(stats)}", cancellationToken)
         ?? new ContainerListResponse([], new ContainerAggregate(0, 1, 0));
 
     public Task<ContainerCreated> CreateContainerAsync(ContainerLaunchRequest request, CancellationToken cancellationToken = default) =>
