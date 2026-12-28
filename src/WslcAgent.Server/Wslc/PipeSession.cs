@@ -21,6 +21,12 @@ public sealed class PipeSession(Process process, IReadOnlyList<string> args) : I
 
     public TextReader? Error => process.StandardError;
 
+    public Stream RawInput => process.StandardInput.BaseStream;
+
+    public Stream RawOutput => process.StandardOutput.BaseStream;
+
+    public Stream? RawError => process.StandardError.BaseStream;
+
     public bool HasExited => process.HasExited;
 
     public int ExitCode => process.HasExited ? process.ExitCode : 0;

@@ -132,6 +132,7 @@ A development agent is reached the same way:
 | `down` | Stops and removes the project's containers and its networks; `-v` its volumes too | `POST /projects/{name}/down` |
 | `start`, `stop`, `restart` | The verb on the project's containers, in the order its services depend on each other. A restart is of the ones that run | `POST /projects/{name}/start`, `/stop`, `/restart` |
 | `logs` | What the project's containers wrote, as one log in the order it was written, each line said by its container, the names in a column and each in its colour. `-f` goes on showing what is written, until Ctrl+C; `-n N` begins with the last N lines of each container (all of them without it); `-t` adds the moment of each line; `--since` reads from a moment on; `--no-log-prefix` prints the lines alone. With services' names, theirs alone. A container that could not start says so there | `GET /projects/{name}/logs` |
+| `exec` | Runs a command in the container of a service that is running, as Compose does: `exec web bash` opens a shell in it, this console being its terminal, with its colours, its arrows and its Ctrl+C. With `-T`, or when what it reads or prints is a file or another program, there is no terminal, and its output and its errors come apart and byte for byte. `-e`, `-u`, `-w` and `-d` are Compose's; `-it` is taken. It ends with the command's own exit code. Ctrl+C without a terminal leaves the command going inside the container, and so does a lost connection | `GET /containers/{id}/exec/attach` (WebSocket) |
 | `ps` | The project's containers that are running, or all of them with `-a`: name, image, service, status, ports | `GET /containers` |
 | `ls` | The projects with a container running, each with how many are; with `-a`, all the projects, and how many of their containers are in each state | `GET /containers` |
 | `version` | The version of `wslc-compose` and of the agent it talks to | `GET /health` |
@@ -163,7 +164,7 @@ not have is refused. Against an agent older than this (API level 10) a
 `build` or an `up` with names is refused too: that agent would not see the
 names and would bring up the whole project.
 
-Not there yet, and said so when asked for: `pull`, `exec` and the rest of
+Not there yet, and said so when asked for: `pull`, `run` and the rest of
 Compose's commands, and services' names after `down`, `ps` and `config`.
 The whole list of what is missing is at the end:
 [Not there yet](#not-there-yet).
@@ -302,7 +303,7 @@ Compose on WSLC is new, and this is what it still lacks. We are working on
 it; none of it fails in silence, each is said where it is met.
 
 **Commands.** `attach`, `bridge`, `commit`, `cp`, `create`, `events`,
-`exec`, `export`, `images`, `kill`, `pause`, `port`, `publish`, `pull`,
+`export`, `images`, `kill`, `pause`, `port`, `publish`, `pull`,
 `push`, `rm`, `run`, `scale`, `stats`, `top`, `unpause`, `volumes`, `wait`
 and `watch`: the command answers that it has none yet (exit code `2`). Services' names after `down`,
 `ps` and `config`.

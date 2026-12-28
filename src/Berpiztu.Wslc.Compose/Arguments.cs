@@ -71,12 +71,14 @@ internal sealed class Arguments
     public const string Publish = "publish";
     public const string Remove = "rm";
     public const string Tty = "tty";
+    public const string IndexOption = "index";
+    public const string Privileged = "privileged";
     public const string User = "user";
     public const string Volume = "volume";
     public const string WorkingFolder = "workdir";
 
     /// <summary>The commands that take services' names after them, and are then of those services alone.</summary>
-    private static readonly string[] OfServices = ["build", "up", "start", "stop", "restart", "logs"];
+    private static readonly string[] OfServices = ["build", "up", "start", "stop", "restart", "logs", "exec"];
 
     private readonly Dictionary<string, List<string>> _values;
     private readonly HashSet<string> _switches;
@@ -148,10 +150,16 @@ internal sealed class Arguments
         ComposeOptions.Of(Command) is { } options ? [.. Given.Where(option => options.LetGo.Contains(option))] : [];
 
     /// <summary>The seconds an option was given; null when it was not.</summary>
-    public int? Seconds(string option) =>
+    public int? Seconds(string option) => Number(option, "a number of seconds");
+
+    /// <summary>The number an option was given; null when it was not.</summary>
+    public int? Number(string option, string what = "a number") =>
         One(option) is not { Length: > 0 } text ? null
-        : int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? seconds
-        : throw new UsageException($"--{option} is a number of seconds, not '{text}'.");
+        : int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number
+        : throw new UsageException($"--{option} is {what}, not '{text}'.");
+
+    /// <summary>The value an option was given, the last one when it was given twice; empty when it was not.</summary>
+    public string Last(string option) => One(option);
 
     public static Arguments Parse(IReadOnlyList<string> args) => new ArgumentReader(args).Read();
 
@@ -175,6 +183,16 @@ internal sealed class Arguments
             throw new UsageException($"Unknown command: {Command}");
         }
 
+        if (Command == "exec" && _rest.Count < 2)
+        {
+            throw new UsageException("'exec' takes a service and the command to run in its container.");
+        }
+
+        if (Command == "exec" && Has(Privileged))
+        {
+            throw new UsageException("wslc cannot give a command extended privileges: exec has no --privileged on WSLC. Nothing was done.");
+        }
+
         if (NotThereYet is { Count: > 0 } missing)
         {
             throw new UsageException($"wslc-compose {Command} has no {string.Join(", ", missing.Select(option => $"--{option}"))} yet. Nothing was done.");
@@ -185,7 +203,7 @@ internal sealed class Arguments
             throw new UsageException($"wslc-compose {Command} has --format table and json, and not '{Format}' yet. Nothing was done.");
         }
 
-        _ = (Seconds(TimeoutOption), Seconds(WaitTimeout));
+        _ = (Seconds(TimeoutOption), Seconds(WaitTimeout), Number(IndexOption));
         if (_rest.Count > 0 && !OfServices.Contains(Command, StringComparer.Ordinal))
         {
             throw new UsageException($"'{Command}' is of the whole project: it takes no service's name ({string.Join(' ', _rest)}).");

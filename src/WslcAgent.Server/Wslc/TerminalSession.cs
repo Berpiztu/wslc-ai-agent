@@ -40,6 +40,14 @@ public sealed class TerminalSession : IWslcSession
 
     public TextReader? Error => null;
 
+    public Stream RawInput => _console.Input;
+
+    public Stream RawOutput => _console.Output;
+
+    public Stream? RawError => null;
+
+    public void Finish() => _console.Close();
+
     public bool HasExited => _process?.HasExited ?? _console.HasExited;
 
     public int ExitCode => _console.ExitCode;

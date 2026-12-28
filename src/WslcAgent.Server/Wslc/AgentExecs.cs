@@ -79,4 +79,10 @@ public sealed class AgentExecRunner(IWslcRunner inner, AgentExecs execs) : IWslc
         execs.Starting(args);
         return inner.StartInteractive(args, columns, rows);
     }
+
+    public IWslcSession StartAttached(IReadOnlyList<string> args, bool terminal, int columns = 120, int rows = 30)
+    {
+        execs.Starting(args);
+        return inner.StartAttached(args, terminal, columns, rows);
+    }
 }

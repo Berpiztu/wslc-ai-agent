@@ -25,6 +25,18 @@ public interface IWslcSession : IDisposable
     /// <summary>Null with a terminal: a console has one screen, not two streams.</summary>
     TextReader? Error { get; }
 
+    /// <summary>The same three as bytes, for a caller that passes them on as they are. A session is read by one or by the other, never by both.</summary>
+    Stream RawInput { get; }
+
+    Stream RawOutput { get; }
+
+    Stream? RawError { get; }
+
+    /// <summary>Once it has exited: has a terminal give the last of what it shows, after which the output ends. The output has to be read meanwhile.</summary>
+    void Finish()
+    {
+    }
+
     /// <summary>The window changed size; ignored where there is no terminal to tell.</summary>
     void Resize(int columns, int rows);
 

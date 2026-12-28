@@ -592,6 +592,9 @@ public sealed class WslcAgentApi(HttpClient http, AgentAccessToken? access = nul
     /// <summary>The interactive terminal's WebSocket, on the agent's own origin (<c>ws://</c> or <c>wss://</c>).</summary>
     public Uri ContainerExecStreamUrl(string container) => WebSocketUrl($"api/v1/containers/{Escape(container)}/exec/stream");
 
+    /// <summary>The WebSocket of a command run in the container with its caller's terminal or streams (<see cref="AttachedSocket"/>).</summary>
+    public Uri ContainerExecAttachUrl(string container) => WebSocketUrl($"api/v1/containers/{Escape(container)}/exec/attach");
+
     /// <summary>
     /// The host browser pane's WebSocket: a new or resumed browser on <paramref name="hostPort"/>,
     /// or, with <paramref name="sessionId"/>, another client's browser joined.

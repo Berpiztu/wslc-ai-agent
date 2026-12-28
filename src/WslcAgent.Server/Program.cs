@@ -91,6 +91,7 @@ builder.Services.AddSingleton<IContainerService, ContainerService>();
 builder.Services.AddSingleton<ILaunchChecks, LaunchChecks>();
 builder.Services.Configure<ExecTerminalOptions>(builder.Configuration.GetSection(ExecTerminalOptions.Section));
 builder.Services.AddSingleton<ExecTerminals>();
+builder.Services.AddSingleton<AttachedCommands>();
 builder.Services.AddSingleton<NativeTerminals>();
 builder.Services.AddSingleton<ContainerFiles>();
 builder.Services.AddSingleton<ContainerTransfers>();
